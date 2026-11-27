@@ -83,7 +83,7 @@ export async function runProof(opts: RunOptions): Promise<ProofResult> {
     if (checks.length === 0) continue;
     const n = scenario.runs ?? config.runs;
     const runs: ScenarioRun[] = [];
-    const perCheck = new Map<number, { runs: RunCheckResult[]; firstPassObs?: unknown; hasObs: boolean }>();
+    const perCheck = new Map<number, { runs: RunCheckResult[]; firstPassObs?: unknown; firstPassParams?: Record<string, unknown>; hasObs: boolean }>();
     checks.forEach((_c, i) => perCheck.set(i, { runs: [], hasObs: false }));
     log(`scenario ${scenario.id}: ${n} run(s), ${checks.length} check(s)`);
 
@@ -105,7 +105,12 @@ export async function runProof(opts: RunOptions): Promise<ProofResult> {
 
       for (const [i, { ref, def }] of checks.entries()) {
         const slot = perCheck.get(i)!;
-        const params = ref.with ?? {};
+        let params: Record<string, unknown> = ref.with ?? {};
+        try {
+          params = applyVars(params, vars);
+        } catch {
+          /* unknown variable in params: keep raw */
+        }
         if (!def) {
           slot.runs.push({ run, status: 'refused', message: `Check "${ref.id}" is not registered.` });
           continue;
@@ -121,6 +126,7 @@ export async function runProof(opts: RunOptions): Promise<ProofResult> {
           slot.runs.push({ run, status: outcome.ok ? 'pass' : 'fail', message: outcome.message, observationHash, details: outcome.details });
           if (outcome.ok && !slot.hasObs) {
             slot.firstPassObs = obs;
+            slot.firstPassParams = params;
             slot.hasObs = true;
           }
         } catch (e) {
@@ -132,7 +138,7 @@ export async function runProof(opts: RunOptions): Promise<ProofResult> {
 
     const results: CheckResult[] = checks.map(({ ref, def }, i) => {
       const slot = perCheck.get(i)!;
-      const faults = def && config.faults && slot.hasObs ? injectFaults(def, slot.firstPassObs, ref.with ?? {}) : [];
+      const faults = def && config.faults && slot.hasObs ? injectFaults(def, slot.firstPassObs, slot.firstPassParams ?? ref.with ?? {}) : [];
       const v = decideVerdict(slot.runs, faults, config.faults);
       log(`  ${v.verdict.padEnd(7)} ${ref.id}  ${v.reason}`);
       return {

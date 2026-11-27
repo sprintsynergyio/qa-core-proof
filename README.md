@@ -6,8 +6,8 @@
 
 ```bash
 npm install && npm run build
-node dist/cli.js validate --config examples/proof.yaml
-node dist/cli.js run --config examples/proof.yaml --pack fin
+node dist/cli.js validate --config examples/fin/proof.yaml
+node dist/cli.js run --config examples/fin/proof.yaml --pack fin
 ```
 
 - PASS: every run passed and every injected fault was detected.

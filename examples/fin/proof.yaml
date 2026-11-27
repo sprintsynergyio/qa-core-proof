@@ -1,0 +1,68 @@
+# FinProof example. Runs against fin-demo (sprintsynergyio/qa-proof-demos), port 4010.
+version: 1
+project: fin-demo
+target:
+  baseUrl: http://localhost:4010
+  reset: { method: POST, path: /__reset }
+packs: [fin]
+runs: 3
+faults: true
+scenarios:
+  - id: transfers
+    description: A small transfer with a fee, and a large transfer.
+    steps:
+      - name: small transfer
+        request: { method: POST, path: /transfers, body: { from: acc_1, to: acc_2, amount_minor: 1250 } }
+      - name: large transfer
+        request: { method: POST, path: /transfers, body: { from: acc_1, to: acc_2, amount_minor: 12000 } }
+    checks:
+      - fin.ledger-balanced
+      - id: fin.balance-matches-ledger
+        with: { allowNegative: [equity] }
+
+  - id: retry-payment
+    description: The client retries a payment with the same idempotency key.
+    steps:
+      - name: pay
+        request:
+          method: POST
+          path: /payments
+          headers: { idempotency-key: "pay-{{run}}" }
+          body: { account: acc_1, amount_minor: 1999, currency: USD }
+      - name: retry
+        request:
+          method: POST
+          path: /payments
+          headers: { idempotency-key: "pay-{{run}}" }
+          body: { account: acc_1, amount_minor: 1999, currency: USD }
+    checks:
+      - id: fin.no-double-charge
+        with: { idempotencyKey: "pay-{{run}}" }
+
+  - id: refunds
+    description: Two partial refunds that together exceed the payment; the second must be rejected.
+    steps:
+      - name: pay
+        request: { method: POST, path: /payments, body: { account: acc_1, amount_minor: 1999, currency: USD } }
+        save: { paymentId: body.id }
+      - name: refund 1
+        request: { method: POST, path: "/payments/{{paymentId}}/refunds", body: { amount_minor: 1500, currency: USD } }
+      - name: refund 2 (should be rejected)
+        request: { method: POST, path: "/payments/{{paymentId}}/refunds", body: { amount_minor: 1500, currency: USD } }
+        expectStatus: [201, 422]
+    checks:
+      - fin.refund-within-capture
+
+  - id: card-data
+    description: A card payment and a rejected card payment; no full card number may appear in responses or logs.
+    steps:
+      - name: card payment
+        request: { method: POST, path: /payments, body: { account: acc_1, amount_minor: 500, currency: USD, card_number: "4111111111111111" } }
+      - name: invalid card payment
+        request: { method: POST, path: /payments, body: { account: acc_1, amount_minor: -5, currency: USD, card_number: "4111111111111111" } }
+        expectStatus: [422]
+    checks:
+      - id: fin.no-card-data-exposed
+        with: { paths: [/__logs] }
+evidence:
+  outDir: proof-evidence
