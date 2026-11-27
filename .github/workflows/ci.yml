@@ -1,0 +1,51 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        node: [22, 24]
+        include:
+          - { os: windows-latest, node: 22 }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '${{ matrix.node }}', cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+  action:
+    name: action self-test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start clean smoke app
+        run: node examples/smoke/server.mjs &
+      - name: Proof on clean app (expect PASS)
+        id: clean
+        uses: ./
+        with: { config: examples/smoke/proof.yaml, pack: fin, runs: '2', artifact-name: evidence-clean }
+      - name: Restart with planted bug
+        run: |
+          pkill -f examples/smoke/server.mjs || true
+          sleep 1
+          BUGS=missing-credit node examples/smoke/server.mjs &
+      - name: Proof on buggy app (expect FAIL)
+        id: buggy
+        continue-on-error: true
+        uses: ./
+        with: { config: examples/smoke/proof.yaml, artifact-name: evidence-buggy }
+      - name: Check verdicts
+        run: |
+          echo "clean=${{ steps.clean.outputs.verdict }} buggy=${{ steps.buggy.outputs.verdict }}"
+          test "${{ steps.clean.outputs.verdict }}" = PASS
+          test "${{ steps.buggy.outputs.verdict }}" = FAIL
