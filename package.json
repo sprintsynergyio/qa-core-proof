@@ -10,7 +10,7 @@
   "bin": { "qa-core-proof": "dist/cli.js" },
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
-  "files": ["dist", "README.md", "SPEC.md", "LICENSE"],
+  "files": ["dist", "schema", "README.md", "SPEC.md", "LICENSE"],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",

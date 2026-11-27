@@ -12,7 +12,7 @@ export const EXIT = { PASS: 0, FAIL: 1, REFUSED: 2, CONFIG: 3 } as const;
 const HELP = `${TOOL_NAME} ${TOOL_VERSION}
 
 Usage:
-  ${TOOL_NAME} run [--config proof.yaml] [--pack fin] [--runs N] [--out dir] [--no-faults] [--allow-refused]
+  ${TOOL_NAME} run [--config proof.yaml] [--pack fin] [--only scenarioId] [--runs N] [--out dir] [--no-faults] [--allow-refused]
   ${TOOL_NAME} validate [--config proof.yaml]
   ${TOOL_NAME} list-checks [--pack fin]
   ${TOOL_NAME} --version | --help
@@ -28,6 +28,7 @@ export async function main(argv: string[], out: (s: string) => void = (s) => pro
       options: {
         config: { type: 'string', short: 'c', default: 'proof.yaml' },
         pack: { type: 'string', multiple: true },
+        only: { type: 'string', multiple: true },
         runs: { type: 'string' },
         out: { type: 'string' },
         'no-faults': { type: 'boolean', default: false },
@@ -68,7 +69,7 @@ export async function main(argv: string[], out: (s: string) => void = (s) => pro
     if (values['no-faults']) config.faults = false;
     const packIds = values.pack?.length ? values.pack : config.packs;
     const packs = resolvePacks(packIds);
-    const result = await runProof({ config, configText: text, target: new HttpTarget(config.target), packs, onlyPacks: values.pack?.length ? values.pack : undefined, log: out });
+    const result = await runProof({ config, configText: text, target: new HttpTarget(config.target), packs, onlyPacks: values.pack?.length ? values.pack : undefined, onlyScenarios: values.only?.length ? values.only : undefined, log: out });
     const ev = await writeEvidence(result, values.out ?? config.evidence.outDir);
     const s = result.summary;
     out(`\nVerdict: ${s.verdict} (PASS ${s.pass}, FAIL ${s.fail}, REFUSED ${s.refused})`);

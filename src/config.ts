@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { parse } from 'yaml';
 import type { ProofConfig, RequestSpec } from './types.js';
+import { validateSchema } from './schema.js';
 
 export class ConfigError extends Error {
   constructor(public readonly problems: string[]) {
@@ -25,6 +26,8 @@ function checkRequest(r: unknown, where: string, problems: string[]): void {
 export function validateConfig(raw: unknown, knownChecks?: Set<string>): ProofConfig {
   const p: string[] = [];
   if (!isObj(raw)) throw new ConfigError(['config must be a YAML map']);
+  const schemaProblems = validateSchema(raw);
+  if (schemaProblems.length) throw new ConfigError(schemaProblems);
   if (raw.version !== 1) p.push('version: must be 1');
   if (typeof raw.project !== 'string' || !raw.project) p.push('project: required string');
   const target = raw.target;
@@ -64,6 +67,7 @@ export function validateConfig(raw: unknown, knownChecks?: Set<string>): ProofCo
           if (typeof st.name !== 'string' || !st.name) p.push(`${sw}.name: required`);
           checkRequest(st.request, `${sw}.request`, p);
           if (st.save !== undefined && !isObj(st.save)) p.push(`${sw}.save: must be a map of name: path`);
+          if (st.concurrent !== undefined && (!Number.isInteger(st.concurrent) || (st.concurrent as number) < 2)) p.push(`${sw}.concurrent: integer >= 2`);
           if (st.expectStatus !== undefined && (!Array.isArray(st.expectStatus) || st.expectStatus.some((x) => !Number.isInteger(x)))) {
             p.push(`${sw}.expectStatus: list of status codes`);
           }
@@ -107,6 +111,7 @@ export function validateConfig(raw: unknown, knownChecks?: Set<string>): ProofCo
         request: normReq(st.request as Record<string, unknown>),
         save: st.save as Record<string, string> | undefined,
         expectStatus: st.expectStatus as number[] | undefined,
+        concurrent: st.concurrent as number | undefined,
       })),
       checks: (s.checks as unknown[]).map((c) =>
         typeof c === 'string' ? { id: c } : { id: (c as Record<string, unknown>).id as string, with: (c as Record<string, unknown>).with as Record<string, unknown> | undefined },

@@ -8,3 +8,5 @@ export { writeEvidence, renderMarkdown, renderHtml } from './evidence.js';
 export { BUILTIN_PACKS, resolvePacks } from './packs/index.js';
 export { findPans, luhnValid, maskPans, redact, sha256, canonicalJson } from './util.js';
 export { TOOL_NAME, TOOL_VERSION } from './version.js';
+export { fetchState, param } from './state.js';
+export { proofSchema, validateSchema } from './schema.js';

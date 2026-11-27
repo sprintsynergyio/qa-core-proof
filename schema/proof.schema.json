@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sprintsynergyio/qa-core-proof/schema/proof.schema.json",
+  "title": "QA-Core Proof config (proof.yaml)",
+  "type": "object",
+  "required": ["version", "project", "target", "scenarios"],
+  "additionalProperties": false,
+  "properties": {
+    "version": { "enum": [1] },
+    "project": { "type": "string", "minLength": 1 },
+    "target": {
+      "type": "object",
+      "required": ["baseUrl"],
+      "additionalProperties": false,
+      "properties": {
+        "baseUrl": { "type": "string", "pattern": "^https?://" },
+        "headers": { "$ref": "#/$defs/headers" },
+        "reset": { "$ref": "#/$defs/request" },
+        "timeoutMs": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "packs": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+    "runs": { "type": "integer", "minimum": 1, "maximum": 50 },
+    "faults": { "type": "boolean" },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "outDir": { "type": "string", "minLength": 1 } }
+    },
+    "scenarios": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["id", "steps", "checks"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "description": { "type": "string" },
+          "runs": { "type": "integer", "minimum": 1, "maximum": 50 },
+          "steps": { "type": "array", "items": { "$ref": "#/$defs/step" } },
+          "checks": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "oneOf": [
+                { "type": "string", "minLength": 1 },
+                {
+                  "type": "object",
+                  "required": ["id"],
+                  "additionalProperties": false,
+                  "properties": { "id": { "type": "string", "minLength": 1 }, "with": { "type": "object" } }
+                }
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "headers": { "type": "object", "additionalProperties": { "type": "string" } },
+    "request": {
+      "type": "object",
+      "required": ["method", "path"],
+      "additionalProperties": false,
+      "properties": {
+        "method": { "enum": ["GET", "POST", "PUT", "PATCH", "DELETE", "get", "post", "put", "patch", "delete"] },
+        "path": { "type": "string", "pattern": "^/" },
+        "headers": { "$ref": "#/$defs/headers" },
+        "body": {}
+      }
+    },
+    "step": {
+      "type": "object",
+      "required": ["name", "request"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "request": { "$ref": "#/$defs/request" },
+        "save": { "type": "object", "additionalProperties": { "type": "string" } },
+        "expectStatus": { "type": "array", "items": { "type": "integer" } },
+        "concurrent": { "type": "integer", "minimum": 2, "maximum": 100 }
+      }
+    }
+  }
+}

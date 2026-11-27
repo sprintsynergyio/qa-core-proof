@@ -11,6 +11,8 @@ export interface RunOptions {
   target: Target;
   packs: Pack[];
   configText?: string;
+  /** Only run these scenario ids (CLI --only). */
+  onlyScenarios?: string[];
   /** Only run checks from these pack ids (CLI --pack). */
   onlyPacks?: string[];
   now?: () => Date;
@@ -27,14 +29,19 @@ async function runSteps(scenario: ProofConfig['scenarios'][number], target: Targ
   const records: StepRecord[] = [];
   for (const step of scenario.steps) {
     const req = { ...step.request, path: applyVars(step.request.path, vars), body: applyVars(step.request.body, vars), headers: applyVars(step.request.headers, vars) };
+    const copies = step.concurrent ?? 1;
     const t0 = Date.now();
-    const res = await target.request(req);
-    const rec: StepRecord = { name: step.name, method: req.method, path: req.path, status: res.status, body: res.body, durationMs: Date.now() - t0 };
-    records.push(rec);
-    const ok = step.expectStatus ? step.expectStatus.includes(res.status) : res.status >= 200 && res.status < 300;
-    if (!ok) throw new StepError(`Step "${step.name}" returned HTTP ${res.status}, expected ${step.expectStatus?.join('/') ?? '2xx'}.`, records);
+    const responses = await Promise.all(Array.from({ length: copies }, () => target.request(req)));
+    const durationMs = Date.now() - t0;
+    responses.forEach((res, i) =>
+      records.push({ name: copies > 1 ? `${step.name}#${i + 1}` : step.name, method: req.method, path: req.path, status: res.status, body: res.body, durationMs }),
+    );
+    const isOk = (status: number) => (step.expectStatus ? step.expectStatus.includes(status) : status >= 200 && status < 300);
+    const bad = responses.find((r) => !isOk(r.status));
+    if (bad) throw new StepError(`Step "${step.name}" returned HTTP ${bad.status}, expected ${step.expectStatus?.join('/') ?? '2xx'}.`, records);
+    const first = responses.find((r) => r.status >= 200 && r.status < 300) ?? responses[0]!;
     for (const [name, path] of Object.entries(step.save ?? {})) {
-      const v = getPath({ body: res.body, status: res.status }, path);
+      const v = getPath({ body: first.body, status: first.status }, path);
       if (v === undefined) throw new StepError(`Step "${step.name}": could not save "${name}" from "${path}".`, records);
       vars[name] = v;
     }
@@ -63,8 +70,13 @@ export async function runProof(opts: RunOptions): Promise<ProofResult> {
   const index = checkIndex(opts.packs);
   const startedAt = now().toISOString();
   const scenarios: ScenarioResult[] = [];
+  if (opts.onlyScenarios) {
+    const unknown = opts.onlyScenarios.filter((id) => !config.scenarios.some((s) => s.id === id));
+    if (unknown.length) throw new Error(`Unknown scenario(s) for --only: ${unknown.join(', ')}`);
+  }
 
   for (const scenario of config.scenarios) {
+    if (opts.onlyScenarios && !opts.onlyScenarios.includes(scenario.id)) continue;
     const checks = scenario.checks
       .map((ref) => ({ ref, def: index.get(ref.id) }))
       .filter(({ def, ref }) => !opts.onlyPacks || (def ? opts.onlyPacks.includes(def.pack) : opts.onlyPacks.includes(ref.id.split('.')[0] ?? '')));

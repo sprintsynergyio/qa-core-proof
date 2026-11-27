@@ -31,13 +31,14 @@ scenarios:
         request: { method: POST, path: /payments, headers: {...}, body: {...} }
         save: { paymentId: body.id }     # capture from {body, status}
         expectStatus: [201]              # default: any 2xx
+        concurrent: 5                    # optional: send 5 copies at once (each must match expectStatus)
     checks:
       - fin.ledger-balanced              # short form
       - id: fin.no-double-charge         # long form with params
         with: { account: acc_1 }
 evidence: { outDir: proof-evidence }
 ```
-`{{var}}` is substituted in step paths, headers and bodies; `{{run}}` is the run number. A string that is exactly `{{var}}` keeps the variable's type. Validation reports every problem at once (exit code 3).
+`{{var}}` is substituted in step paths, headers and bodies; `{{run}}` is the run number. A string that is exactly `{{var}}` keeps the variable's type. Validation reports every problem at once (exit code 3): first against the JSON Schema in `schema/proof.schema.json`, then semantic rules.
 
 ## 3. Verdicts (per check per scenario)
 Applied in order:
@@ -68,11 +69,11 @@ interface CheckDef {
 }
 interface Pack { id: string; title: string; checks: CheckDef[] }
 ```
-Helper: `mutateAt(id, description, dottedPath, edit)`.
+Helpers: `fetchState(ctx, path, { pick, expect })` reads real state for `observe()` and throws `InsufficientEvidence` on non-2xx or missing data; `param(params, key, default)`; `mutateAt(id, description, dottedPath, edit)`.
 
 ## 6. CLI
 ```
-qa-core-proof run [--config proof.yaml] [--pack fin] [--runs N] [--out dir] [--no-faults] [--allow-refused]
+qa-core-proof run [--config proof.yaml] [--pack fin] [--only scenarioId] [--runs N] [--out dir] [--no-faults] [--allow-refused]
 qa-core-proof validate [--config proof.yaml]
 qa-core-proof list-checks [--pack fin]
 ```

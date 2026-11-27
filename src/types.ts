@@ -16,6 +16,8 @@ export interface StepSpec {
   save?: Record<string, string>;
   /** Allowed status codes. Default: any 2xx. */
   expectStatus?: number[];
+  /** Send this request N times at once (e.g. to test overselling). Each response must match expectStatus. */
+  concurrent?: number;
 }
 
 export interface CheckRef {
