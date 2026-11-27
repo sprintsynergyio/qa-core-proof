@@ -8,6 +8,7 @@
 npm install && npm run build
 node dist/cli.js validate --config examples/fin/proof.yaml
 node dist/cli.js run --config examples/fin/proof.yaml --pack fin
+node dist/cli.js run --config examples/shop/proof.yaml   # ShopProof, needs shop-demo on :4020
 ```
 
 - PASS: every run passed and every injected fault was detected.

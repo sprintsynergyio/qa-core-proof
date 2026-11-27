@@ -93,11 +93,11 @@ Each check reads state through a configurable endpoint (`with:` params) and ship
 ### ShopProof (`shop`)
 | Id | What must hold | Example mutant |
 |---|---|---|
-| `shop.totals-consistent` | order total = items - discounts + tax + shipping, identical at cart, checkout and order, in minor units | add 1 to the order total |
-| `shop.price-charged-matches-shown` | Amount charged equals the price shown in the cart/checkout | charge a different amount |
-| `shop.no-oversell` | Under concurrent orders, stock never goes below zero and sold units never exceed stock | set stock to -1 |
-| `shop.coupon-rules` | Non-stackable coupons don't stack; expired or used coupons are rejected; discount never exceeds subtotal | apply two exclusive coupons |
-| `shop.refund-restores` | Cancel/refund restores stock and refunds exactly the paid amount once | restore stock twice |
+| `shop.totals-consistent` | order total = items - discounts + tax + shipping, in integer minor units, and equal to its cart total (reads `GET /orders`, `GET /carts`) | add 1 to the order total; shift the cart total |
+| `shop.price-charged-matches-shown` | Sum of charges per order equals the order total shown at checkout (reads `GET /orders`, `GET /payments`) | charge 1 more |
+| `shop.no-oversell` | stock >= 0, sold <= initial, stock + sold = initial per SKU (reads `GET /inventory`); pair with a `concurrent: N` step | oversell by one |
+| `shop.coupon-rules` | No cart holds two exclusive, an expired or an unknown coupon; discount never exceeds subtotal (reads `GET /coupons`, `GET /carts`) | stack two exclusive coupons; discount > subtotal |
+| `shop.refund-restores` | Each cancelled order has exactly one refund equal to its charges; stock + sold = initial (reads orders, payments, inventory) | duplicate the refund; restore stock twice |
 
 ## 8. Out of scope for v0.1
 AI-agent targets, web UI targets, CareProof, and the dashboard (v0.2+). The GitHub Action lands Thu as part of v0.1.
