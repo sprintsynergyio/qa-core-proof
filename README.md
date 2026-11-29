@@ -2,7 +2,7 @@
 
 **Prove your fintech or shop app did not break money or checkout.** QA-Core Proof runs business scenarios against your app N times, reads the real end state, judges it with deterministic checks, and proves every check can fail. The result is PASS, FAIL or REFUSED, with a hashed evidence pack.
 
-> v0.1.0. Built by SprintSynergy, an AI-based QA automation company: AI testing agents plus our QA team.
+> v0.1.1. Built by SprintSynergy, an AI-based QA automation company: AI testing agents plus our QA team.
 
 ## Quick start
 ```bash
@@ -36,7 +36,7 @@ See [SPEC.md](SPEC.md) for the proof.yaml schema, verdict rules, evidence format
 ```yaml
 - uses: actions/checkout@v4
 - run: npm start &            # start your app (or point proof.yaml at a test environment)
-- uses: sprintsynergyio/qa-core-proof@v0.1.0
+- uses: sprintsynergyio/qa-core-proof@v0.1.1
   with:
     config: proof.yaml        # default
     pack: fin                 # optional

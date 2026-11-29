@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.1 (2026-11-30)
+
+- Fix: the CLI printed nothing and did nothing when run through the npm bin (`npx qa-core-proof`, `node_modules/.bin`, global install). It now runs whether started directly or through the bin symlink. Added a regression test.
+- Docs: README updated for the public release; the Action example is pinned to a tag; npm keywords added.
+
 ## 0.1.0 (2026-11-29)
 
 First release of QA-Core Proof by SprintSynergy.
