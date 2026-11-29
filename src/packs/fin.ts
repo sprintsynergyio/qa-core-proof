@@ -2,6 +2,7 @@ import { fetchState, param } from '../state.js';
 import type { CheckContext, CheckDef, Pack } from '../types.js';
 import { InsufficientEvidence } from '../types.js';
 import { findPans } from '../util.js';
+import { crossAccessCheck } from './access.js';
 
 interface LedgerEntry {
   txId: string;
@@ -266,9 +267,18 @@ export const noCardDataExposed: CheckDef = {
   ],
 };
 
-/** FinProof (`fin`): 5 checks for money movement and card data. */
+/** fin.no-cross-account-access: user A cannot read or move user B's money. */
+export const noCrossAccountAccess: CheckDef = crossAccessCheck({
+  id: 'fin.no-cross-account-access',
+  pack: 'fin',
+  title: "A user cannot read or act on another user's accounts",
+  severity: 'critical',
+  what: 'accounts, transactions or payments being probed',
+});
+
+/** FinProof (`fin`): money movement, access and card-data checks. */
 export const finPack: Pack = {
   id: 'fin',
   title: 'FinProof: money, ledger and card-data checks',
-  checks: [ledgerBalanced, noDoubleCharge, balanceMatchesLedger, refundWithinCapture, noCardDataExposed],
+  checks: [ledgerBalanced, noDoubleCharge, balanceMatchesLedger, refundWithinCapture, noCardDataExposed, noCrossAccountAccess],
 };
