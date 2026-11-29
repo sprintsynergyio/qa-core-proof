@@ -149,3 +149,26 @@ export function applyMapping(value: unknown, m: StateMapping): unknown {
   }
   return v;
 }
+
+/** Round num/den (integers) to an integer using a rounding rule (`exact` behaves like half-up here). */
+export function roundRatio(num: number, den: number, rounding: Rounding = 'half-up'): number {
+  const n = BigInt(Math.trunc(num));
+  const d = BigInt(Math.trunc(den));
+  if (d === 0n) throw new Error('division by zero');
+  const neg = n < 0n !== d < 0n && n !== 0n;
+  const an = n < 0n ? -n : n;
+  const ad = d < 0n ? -d : d;
+  let q = an / ad;
+  const r = an % ad;
+  if (r !== 0n) {
+    const twice = r * 2n;
+    let up: boolean;
+    if (rounding === 'truncate') up = false;
+    else if (rounding === 'floor') up = neg;
+    else if (rounding === 'ceil') up = !neg;
+    else if (rounding === 'half-even') up = twice > ad || (twice === ad && q % 2n === 1n);
+    else up = twice >= ad;
+    if (up) q += 1n;
+  }
+  return Number(neg ? -q : q);
+}
