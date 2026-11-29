@@ -43,7 +43,7 @@ See [SPEC.md](SPEC.md) for the proof.yaml schema, verdict rules, evidence format
     runs: '5'                 # optional override
     allow-refused: 'false'    # default
 ```
-The Action builds the engine, runs it, uploads the evidence pack as an artifact (`proof-evidence`), writes the verdict to the job summary, and fails the job on FAIL or REFUSED. Outputs: `verdict`, `evidence-dir`. It sets up Node 22 for its own run. While the repo is private, it can only be used by repos in the sprintsynergyio org, and only after the repo's Actions access setting allows it.
+The Action builds the engine, runs it, uploads the evidence pack as an artifact (`proof-evidence`), writes the verdict to the job summary, and fails the job on FAIL or REFUSED. Outputs: `verdict`, `evidence-dir`. It sets up Node 22 for its own run.
 
 ## Honest limits
 - No tool proves software is bug free. Proof catches costly, industry-specific bugs in the scenarios you write.
