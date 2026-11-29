@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { realpathSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { ConfigError, loadConfig } from './config.js';
@@ -71,7 +72,7 @@ export async function main(argv: string[], out: (s: string) => void = (s) => pro
     if (values['no-faults']) config.faults = false;
     const packIds = values.pack?.length ? values.pack : config.packs;
     const packs = resolvePacks(packIds);
-    const result = await runProof({ config, configText: text, target: new HttpTarget(config.target), packs, onlyPacks: values.pack?.length ? values.pack : undefined, onlyScenarios: values.only?.length ? values.only : undefined, log: out });
+    const result = await runProof({ config, configText: text, target: new HttpTarget(config.target), packs, onlyPacks: values.pack?.length ? values.pack : undefined, onlyScenarios: values.only?.length ? values.only : undefined, log: out, configDir: dirname(resolve(values.config!)) });
     const ev = await writeEvidence(result, values.out ?? config.evidence.outDir);
     const s = result.summary;
     out(`\nVerdict: ${s.verdict} (PASS ${s.pass}, FAIL ${s.fail}, REFUSED ${s.refused})`);

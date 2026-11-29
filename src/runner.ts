@@ -18,6 +18,8 @@ export interface RunOptions {
   onlyPacks?: string[];
   now?: () => Date;
   log?: (line: string) => void;
+  /** Working directory for exec steps (the CLI passes the proof.yaml directory). Default: process.cwd(). */
+  configDir?: string;
 }
 
 export function checkIndex(packs: Pack[]): Map<string, CheckDef> {
@@ -26,12 +28,12 @@ export function checkIndex(packs: Pack[]): Map<string, CheckDef> {
   return m;
 }
 
-async function runExec(step: StepSpec, vars: Record<string, unknown>, baseUrl: string): Promise<HttpResponse> {
+async function runExec(step: StepSpec, vars: Record<string, unknown>, baseUrl: string, cwd?: string): Promise<HttpResponse> {
   const ex = applyVars(step.exec!, vars);
   const env: NodeJS.ProcessEnv = { ...process.env, PROOF_BASE_URL: baseUrl, PROOF_RUN: String(vars.run ?? '') };
   for (const [k, v] of Object.entries(ex.env ?? {})) env[k] = applyEnv(v, process.env);
   return new Promise((resolve) => {
-    execFile(ex.command, ex.args ?? [], { env, timeout: ex.timeoutMs ?? 60000, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
+    execFile(ex.command, ex.args ?? [], { env, cwd, timeout: ex.timeoutMs ?? 60000, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
       const code = err ? (typeof (err as { code?: unknown }).code === 'number' ? ((err as { code: number }).code) : 124) : 0;
       const out = String(stdout).trim();
       let body: unknown;
@@ -51,6 +53,7 @@ async function runSteps(
   target: Target,
   vars: Record<string, unknown>,
   config: Pick<ProofConfig, 'identities' | 'target'>,
+  cwd?: string,
 ): Promise<StepRecord[]> {
   const records: StepRecord[] = [];
   for (const step of scenario.steps) {
@@ -58,7 +61,7 @@ async function runSteps(
     let method = 'EXEC';
     let path = step.exec?.command ?? '';
     let send: () => Promise<HttpResponse>;
-    if (step.exec) send = () => runExec(step, vars, config.target.baseUrl);
+    if (step.exec) send = () => runExec(step, vars, config.target.baseUrl, cwd);
     else {
       const r = step.request!;
       let idHeaders: Record<string, string> = {};
@@ -138,7 +141,7 @@ export async function runProof(opts: RunOptions): Promise<ProofResult> {
           const r = await target.request(config.target.reset);
           if (r.status < 200 || r.status >= 300) throw new StepError(`Reset returned HTTP ${r.status}.`, []);
         }
-        steps = await runSteps(scenario, target, vars, config);
+        steps = await runSteps(scenario, target, vars, config, opts.configDir);
       } catch (e) {
         error = (e as Error).message;
         if (e instanceof StepError) steps = e.records;
