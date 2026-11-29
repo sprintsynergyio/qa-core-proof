@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { realpathSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { ConfigError, loadConfig } from './config.js';
 import { writeEvidence } from './evidence.js';
@@ -83,5 +85,14 @@ export async function main(argv: string[], out: (s: string) => void = (s) => pro
   }
 }
 
-const isDirect = process.argv[1] && /cli\.(js|ts)$/.test(process.argv[1]);
-if (isDirect) main(process.argv.slice(2)).then((code) => process.exit(code));
+// Run when executed directly or through the npm bin symlink (npx, node_modules/.bin, global install).
+function isMainModule(): boolean {
+  const entry = process.argv[1];
+  if (!entry) return false;
+  try {
+    return realpathSync(entry) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+if (isMainModule()) main(process.argv.slice(2)).then((code) => process.exit(code));
