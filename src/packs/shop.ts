@@ -171,7 +171,7 @@ export const couponRules: CheckDef = {
   severity: 'high',
   description: 'Reads coupon definitions (GET /coupons, map code -> {exclusive, expired}) and carts (GET /carts). No cart may hold more than one exclusive coupon or any expired coupon, and the discount may not exceed the subtotal.',
   async observe(ctx) {
-    const coupons = await fetchState(ctx, param(ctx.params, 'couponsPath', '/coupons'), { pick: 'coupons', expect: 'object' });
+    const coupons = await fetchState(ctx, param(ctx.params, 'couponsPath', '/coupons'), { pick: param(ctx.params, 'couponsMapPath', 'coupons'), expect: 'object' });
     return { coupons, carts: (await list(ctx, 'carts', '/carts', 'carts')) as Cart[] };
   },
   assert(obs) {

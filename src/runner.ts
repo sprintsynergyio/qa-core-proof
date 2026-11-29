@@ -1,8 +1,9 @@
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { injectFaults } from './faults.js';
-import type { CheckDef, CheckResult, Pack, ProofConfig, ProofResult, RunCheckResult, ScenarioResult, ScenarioRun, StepRecord, Target } from './types.js';
+import { identityHeaders } from './state.js';
+import type { CheckDef, CheckResult, HttpResponse, Pack, ProofConfig, ProofResult, RunCheckResult, ScenarioResult, ScenarioRun, StepRecord, StepSpec, Target } from './types.js';
 import { InsufficientEvidence } from './types.js';
-import { applyVars, canonicalJson, getPath, sha256 } from './util.js';
+import { applyEnv, applyVars, canonicalJson, getPath, sha256 } from './util.js';
 import { decideVerdict, summarize } from './verdict.js';
 import { TOOL_NAME, TOOL_VERSION } from './version.js';
 
@@ -25,24 +26,65 @@ export function checkIndex(packs: Pack[]): Map<string, CheckDef> {
   return m;
 }
 
-async function runSteps(scenario: ProofConfig['scenarios'][number], target: Target, vars: Record<string, unknown>): Promise<StepRecord[]> {
+async function runExec(step: StepSpec, vars: Record<string, unknown>, baseUrl: string): Promise<HttpResponse> {
+  const ex = applyVars(step.exec!, vars);
+  const env: NodeJS.ProcessEnv = { ...process.env, PROOF_BASE_URL: baseUrl, PROOF_RUN: String(vars.run ?? '') };
+  for (const [k, v] of Object.entries(ex.env ?? {})) env[k] = applyEnv(v, process.env);
+  return new Promise((resolve) => {
+    execFile(ex.command, ex.args ?? [], { env, timeout: ex.timeoutMs ?? 60000, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
+      const code = err ? (typeof (err as { code?: unknown }).code === 'number' ? ((err as { code: number }).code) : 124) : 0;
+      const out = String(stdout).trim();
+      let body: unknown;
+      try {
+        body = JSON.parse(out.split('\n').pop() ?? '');
+      } catch {
+        body = { stdout: out.slice(-4000) };
+      }
+      if (code !== 0) body = { exitCode: code, stdout: out.slice(-4000), stderr: String(stderr).slice(-4000) };
+      resolve({ status: code, body });
+    });
+  });
+}
+
+async function runSteps(
+  scenario: ProofConfig['scenarios'][number],
+  target: Target,
+  vars: Record<string, unknown>,
+  config: Pick<ProofConfig, 'identities' | 'target'>,
+): Promise<StepRecord[]> {
   const records: StepRecord[] = [];
   for (const step of scenario.steps) {
-    const req = { ...step.request, path: applyVars(step.request.path, vars), body: applyVars(step.request.body, vars), headers: applyVars(step.request.headers, vars) };
     const copies = step.concurrent ?? 1;
+    let method = 'EXEC';
+    let path = step.exec?.command ?? '';
+    let send: () => Promise<HttpResponse>;
+    if (step.exec) send = () => runExec(step, vars, config.target.baseUrl);
+    else {
+      const r = step.request!;
+      let idHeaders: Record<string, string> = {};
+      try {
+        idHeaders = identityHeaders({ identities: config.identities, vars }, step.as);
+      } catch (e) {
+        throw new StepError(`Step "${step.name}": ${(e as Error).message}`, records);
+      }
+      const req = { ...r, path: applyVars(r.path, vars), body: applyVars(r.body, vars), headers: { ...(applyVars(r.headers, vars) ?? {}), ...idHeaders } };
+      method = req.method;
+      path = req.path;
+      send = () => target.request(req);
+    }
     const t0 = Date.now();
-    const responses = await Promise.all(Array.from({ length: copies }, () => target.request(req)));
+    const responses = await Promise.all(Array.from({ length: copies }, send));
     const durationMs = Date.now() - t0;
     responses.forEach((res, i) =>
-      records.push({ name: copies > 1 ? `${step.name}#${i + 1}` : step.name, method: req.method, path: req.path, status: res.status, body: res.body, durationMs }),
+      records.push({ name: copies > 1 ? `${step.name}#${i + 1}` : step.name, ...(step.as ? { as: step.as } : {}), method, path, status: res.status, body: res.body, durationMs }),
     );
-    const isOk = (status: number) => (step.expectStatus ? step.expectStatus.includes(status) : status >= 200 && status < 300);
+    const isOk = (status: number) => (step.expectStatus ? step.expectStatus.includes(status) : step.exec ? status === 0 : status >= 200 && status < 300);
     const bad = responses.find((r) => !isOk(r.status));
-    if (bad) throw new StepError(`Step "${step.name}" returned HTTP ${bad.status}, expected ${step.expectStatus?.join('/') ?? '2xx'}.`, records);
-    const first = responses.find((r) => r.status >= 200 && r.status < 300) ?? responses[0]!;
-    for (const [name, path] of Object.entries(step.save ?? {})) {
-      const v = getPath({ body: first.body, status: first.status }, path);
-      if (v === undefined) throw new StepError(`Step "${step.name}": could not save "${name}" from "${path}".`, records);
+    if (bad) throw new StepError(`Step "${step.name}" ${step.exec ? 'exited with code' : 'returned HTTP'} ${bad.status}, expected ${step.expectStatus?.join('/') ?? (step.exec ? '0' : '2xx')}.`, records);
+    const first = responses.find((r) => (step.exec ? r.status === 0 : r.status >= 200 && r.status < 300)) ?? responses[0]!;
+    for (const [name, p] of Object.entries(step.save ?? {})) {
+      const v = getPath({ body: first.body, status: first.status }, p);
+      if (v === undefined) throw new StepError(`Step "${step.name}": could not save "${name}" from "${p}".`, records);
       vars[name] = v;
     }
   }
@@ -96,7 +138,7 @@ export async function runProof(opts: RunOptions): Promise<ProofResult> {
           const r = await target.request(config.target.reset);
           if (r.status < 200 || r.status >= 300) throw new StepError(`Reset returned HTTP ${r.status}.`, []);
         }
-        steps = await runSteps(scenario, target, vars);
+        steps = await runSteps(scenario, target, vars, config);
       } catch (e) {
         error = (e as Error).message;
         if (e instanceof StepError) steps = e.records;
@@ -120,7 +162,7 @@ export async function runProof(opts: RunOptions): Promise<ProofResult> {
           continue;
         }
         try {
-          const obs = await def.observe({ target, vars, steps, params });
+          const obs = await def.observe({ target, vars, steps, params, identities: config.identities, state: config.state });
           const outcome = def.assert(obs, params);
           const observationHash = sha256(canonicalJson(obs ?? null));
           slot.runs.push({ run, status: outcome.ok ? 'pass' : 'fail', message: outcome.message, observationHash, details: outcome.details });
