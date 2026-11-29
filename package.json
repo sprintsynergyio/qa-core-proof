@@ -1,26 +1,48 @@
 {
   "name": "qa-core-proof",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "description": "Prove your fintech or ecommerce app did not break money or checkout: run scenarios N times, check the real end state, and prove every check can fail. Deterministic: PASS, FAIL or REFUSED, with a hashed evidence pack.",
   "type": "module",
   "license": "MIT",
-  "private": true,
   "author": "SprintSynergy <usman@sprintsynergy.com>",
-  "engines": { "node": ">=22.6" },
-  "bin": { "qa-core-proof": "dist/cli.js" },
+  "engines": {
+    "node": ">=22.6"
+  },
+  "bin": {
+    "qa-core-proof": "dist/cli.js"
+  },
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
-  "files": ["dist", "schema", "README.md", "SPEC.md", "LICENSE"],
+  "files": [
+    "dist",
+    "schema",
+    "README.md",
+    "SPEC.md",
+    "LICENSE"
+  ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "proof": "node dist/cli.js"
   },
-  "dependencies": { "yaml": "^2.6.0" },
+  "dependencies": {
+    "yaml": "^2.6.0"
+  },
   "devDependencies": {
     "@types/node": "^22.0.0",
     "typescript": "^5.6.0",
     "vitest": "^2.1.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sprintsynergyio/qa-core-proof.git"
+  },
+  "homepage": "https://github.com/sprintsynergyio/qa-core-proof#readme",
+  "bugs": {
+    "url": "https://github.com/sprintsynergyio/qa-core-proof/issues"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }
