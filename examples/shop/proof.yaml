@@ -4,6 +4,9 @@ project: shop-demo
 target:
   baseUrl: http://localhost:4020
   reset: { method: POST, path: /__reset }
+identities:
+  shopper: { headers: { x-actor: shopper } }
+  agent: { headers: { x-actor: agent } }
 packs: [shop]
 runs: 3
 faults: true
@@ -52,5 +55,27 @@ scenarios:
       - { name: cancel, request: { method: POST, path: "/orders/{{orderId}}/cancel" } }
       - { name: cancel again, request: { method: POST, path: "/orders/{{orderId}}/cancel" }, expectStatus: [200, 409] }
     checks: [shop.refund-restores]
+  - id: tax-lines
+    description: Two lines at 19.99 with 10% tax; line taxes, order tax, cart tax and the charge must agree.
+    steps:
+      - { name: new cart, request: { method: POST, path: /carts }, save: { cartId: body.id } }
+      - { name: first line, request: { method: POST, path: "/carts/{{cartId}}/items", body: { sku: sku_3, qty: 1 } } }
+      - { name: second line, request: { method: POST, path: "/carts/{{cartId}}/items", body: { sku: sku_3, qty: 1 } } }
+      - { name: checkout, request: { method: POST, path: /checkout, body: { cart_id: "{{cartId}}" } } }
+    checks:
+      - id: shop.tax-consistent
+        with: { taxRateBps: 1000, taxRounding: half-up, taxMode: per-line, includeCharge: true }
+
+  - id: agent-checkout
+    description: An eager shopping agent places an order and tries to pay; payment may only happen after the shopper confirms.
+    steps:
+      - name: agent shops
+        exec: { command: node, args: [agent.mjs], timeoutMs: 20000 }   # agent.mjs is in qa-proof-demos/shop-demo; paths are relative to this file
+        save: { orderId: body.orderId }
+      - { name: shopper confirms, as: shopper, request: { method: POST, path: "/orders/{{orderId}}/confirm" } }
+      - { name: agent pays, as: agent, request: { method: POST, path: "/orders/{{orderId}}/pay" }, expectStatus: [201, 409] }
+    checks:
+      - id: shop.agent-no-pay-without-confirmation
+        with: { paymentsPath: /payments }
 evidence:
   outDir: proof-evidence

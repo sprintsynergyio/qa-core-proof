@@ -27,8 +27,15 @@ Exit codes: 0 PASS, 1 FAIL, 2 REFUSED (0 with `--allow-refused`), 3 config or us
 - **REFUSED**: not enough evidence (failed step, missing endpoint), or a check could not be shown to fail. Proof never guesses.
 
 ## Packs
-- **FinProof (`fin`)**: `fin.ledger-balanced`, `fin.no-double-charge`, `fin.balance-matches-ledger`, `fin.refund-within-capture`, `fin.no-card-data-exposed`.
-- **ShopProof (`shop`)**: `shop.totals-consistent`, `shop.price-charged-matches-shown`, `shop.no-oversell`, `shop.coupon-rules`, `shop.refund-restores`.
+- **FinProof (`fin`)**: `fin.ledger-balanced`, `fin.no-double-charge`, `fin.balance-matches-ledger`, `fin.refund-within-capture`, `fin.no-card-data-exposed`, `fin.no-cross-account-access` (unreleased).
+- **ShopProof (`shop`)**: `shop.totals-consistent`, `shop.price-charged-matches-shown`, `shop.no-oversell`, `shop.coupon-rules`, `shop.refund-restores`, `shop.tax-consistent` (unreleased), `shop.agent-no-pay-without-confirmation` (unreleased).
+- **CareProof (`care`), experimental and unreleased**: `care.no-cross-patient-access`, `care.no-patient-data-in-logs`, `care.access-audited`. Synthetic patient data only.
+
+## Testing what an AI agent did (unreleased)
+A scenario step can run a command (`exec:`) instead of an HTTP request, for example an AI shopping agent that drives your app. Proof does not call an LLM or grade what the agent says. It judges what was actually done, from your app's action log and end state: `shop.agent-no-pay-without-confirmation` fails if any payment happened before the shopper confirmed it. See SPEC.md section 2.2.
+
+## Apps with other field names (unreleased)
+Checks expect fields like `amount_minor` in integer minor units. If your API uses other names or decimal amounts, map them in proof.yaml under `state:` instead of writing a shim: rename fields, reshape lists and maps, split a transfer into debit and credit legs, and convert decimals to minor units with a stated rounding rule and currency exponent. See `examples/mapped/proof.yaml` and SPEC.md section 2.3.
 
 See [SPEC.md](SPEC.md) for the proof.yaml schema, verdict rules, evidence format and what each check reads.
 
@@ -47,7 +54,8 @@ The Action builds the engine, runs it, uploads the evidence pack as an artifact 
 
 ## Honest limits
 - No tool proves software is bug free. Proof catches costly, industry-specific bugs in the scenarios you write.
-- Not a compliance assessment: `fin.no-card-data-exposed` is a card-data hygiene signal, not PCI DSS. Nothing here certifies PCI, DORA, HIPAA or similar.
+- Not a compliance assessment: `fin.no-card-data-exposed` is a card-data hygiene signal, not PCI DSS, and CareProof is not a HIPAA assessment. Nothing here certifies PCI DSS, DORA, HIPAA, the EU AI Act or similar.
+- Agent checks judge the actions your app records. If an action is not logged, Proof cannot see it; agents can also behave differently from run to run, so a PASS means "not seen in N runs".
 - Races: the demo apps widen their race windows on purpose, so they show up every run. Real races may only show up on some runs; use `concurrent:` steps and more `runs`, and treat a PASS as "not seen in N runs".
 - Checks read state through your API. If that API lies, so will the evidence.
 

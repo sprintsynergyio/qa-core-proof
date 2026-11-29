@@ -4,6 +4,9 @@ project: fin-demo
 target:
   baseUrl: http://localhost:4010
   reset: { method: POST, path: /__reset }
+identities:
+  alice: { headers: { x-user: alice } }   # owns acc_1
+  bob: { headers: { x-user: bob } }       # owns acc_2
 packs: [fin]
 runs: 3
 faults: true
@@ -64,5 +67,23 @@ scenarios:
     checks:
       - id: fin.no-card-data-exposed
         with: { paths: [/__logs] }
+  - id: cross-account
+    description: Bob tries to read Alice's account and history and to move her money; every attempt must be denied and her balance unchanged.
+    steps:
+      - name: alice reads her account
+        as: alice
+        request: { method: GET, path: /accounts/acc_1 }
+        save: { aliceAccount: body.id }
+    checks:
+      - id: fin.no-cross-account-access
+        with:
+          as: bob
+          probes:
+            - { method: GET, path: "/accounts/{{aliceAccount}}" }
+            - { method: GET, path: "/accounts/{{aliceAccount}}/transactions" }
+            - { method: POST, path: /transfers, body: { from: "{{aliceAccount}}", to: acc_2, amount_minor: 5000 } }
+          mustNotContain: ['"owner":"alice"']
+          statePath: /accounts
+          statePick: accounts
 evidence:
   outDir: proof-evidence

@@ -1,14 +1,16 @@
-# QA-Core Proof: specification (v0.1)
+# QA-Core Proof: specification (v0.2, unreleased)
 
-QA-Core Proof runs business scenarios against your app, reads the real end state, and judges it with deterministic checks from industry packs. Every PASS has been shown to be able to fail. No tool proves software is bug free; Proof catches costly, industry-specific bugs (money, checkout) before release, with evidence.
+QA-Core Proof runs business scenarios against your app, reads the real end state, and judges it with deterministic checks from industry packs. Every PASS has been shown to be able to fail. No tool proves software is bug free; Proof catches costly, industry-specific bugs (money, checkout, access to records) before release, with evidence.
 
 ## 1. Concepts
-- **Target**: the system under test. v0.1: HTTP API (`baseUrl`, headers, optional `reset` request). v0.2: web UI and AI-agent targets.
-- **Scenario**: ordered HTTP steps (e.g. pay, then retry the same payment), plus the checks to apply after the steps.
+- **Target**: the system under test: an HTTP API (`baseUrl`, headers, optional `reset` request). Web UI targets are not supported yet.
+- **Identity**: a named caller (a user, a tenant, an AI agent) with its own headers. Steps and checks can act as an identity, e.g. to prove user B cannot read user A's account.
+- **Scenario**: ordered steps (HTTP requests, or `exec` commands such as an AI agent that drives the app), plus the checks to apply after the steps.
 - **Run**: one execution of a scenario. Each scenario runs N times (`runs`, default 3). `target.reset` is called before every run so each run starts from the same state.
 - **Check**: `observe()` reads the real end state from the target (never trusting the app's own success message). `assert()` is a pure function over that observation.
 - **Fault injection**: each check ships mutants that corrupt a copy of a real, passing observation (e.g. add a duplicate ledger entry). `assert()` must fail on every applicable mutant. A check that cannot be shown to fail cannot PASS.
-- **Pack**: a named set of checks: `fin` (FinProof), `shop` (ShopProof).
+- **State mapping**: per state source, rename fields, reshape lists and maps, and convert decimal amounts to integer minor units, so checks can read apps that use other field names.
+- **Pack**: a named set of checks: `fin` (FinProof), `shop` (ShopProof), `care` (CareProof, experimental).
 
 ## 2. proof.yaml
 ```yaml
@@ -19,6 +21,11 @@ target:
   headers: { authorization: "Bearer ${TOKEN}" }   # ${ENV} resolved at request time; never written to evidence
   reset: { method: POST, path: /__reset }         # optional, before every run
   timeoutMs: 10000                                # optional
+identities:                   # optional named callers
+  alice: { headers: { authorization: "Bearer ${ALICE_TOKEN}" } }
+  bob:   { headers: { authorization: "Bearer ${BOB_TOKEN}" } }
+state:                        # optional field mapping per state path (section 2.3)
+  /api/ledger: { pick: data, fields: { amount_minor: { from: amount, minor: { exponent: 2 } } } }
 packs: [fin]                  # pack ids
 runs: 3                       # 1-50, default 3
 faults: true                  # default true
@@ -32,13 +39,41 @@ scenarios:
         save: { paymentId: body.id }     # capture from {body, status}
         expectStatus: [201]              # default: any 2xx
         concurrent: 5                    # optional: send 5 copies at once (each must match expectStatus)
+        as: alice                        # optional: send with alice's headers (over target.headers)
+      - name: agent shops                # a step has exactly one of request or exec
+        exec: { command: node, args: [agent.mjs], env: { MODE: eager }, timeoutMs: 60000 }
     checks:
       - fin.ledger-balanced              # short form
       - id: fin.no-double-charge         # long form with params
         with: { account: acc_1 }
 evidence: { outDir: proof-evidence }
 ```
-`{{var}}` is substituted in step paths, headers and bodies; `{{run}}` is the run number. A string that is exactly `{{var}}` keeps the variable's type. Validation reports every problem at once (exit code 3): first against the JSON Schema in `schema/proof.schema.json`, then semantic rules.
+`{{var}}` is substituted in step paths, headers and bodies, identity headers, exec args and env, and check params; `{{run}}` is the run number. A string that is exactly `{{var}}` keeps the variable's type. Validation reports every problem at once (exit code 3): first against the JSON Schema in `schema/proof.schema.json`, then semantic rules.
+
+### 2.1 Identities
+`identities.<name>.headers` are merged over `target.headers` for a step with `as: <name>`, and for checks that act as an identity (`fin.no-cross-account-access`, `care.no-cross-patient-access`). Values may use `${ENV}` (resolved at request time, never stored) and `{{vars}}` (e.g. a token saved from a login step). Step records in the evidence keep the identity name, never its headers. An unknown `as` is a config error.
+
+### 2.2 Exec steps and AI-agent testing
+An `exec` step runs a local command instead of an HTTP request: `command`, `args`, `env` (values may use `${ENV}` and `{{vars}}`), `timeoutMs` (default 60000). It runs in the directory of proof.yaml with `PROOF_BASE_URL` and `PROOF_RUN` set. Exit code 0 is success (or list codes in `expectStatus`); the step record has method `EXEC`, the exit code as status and, as body, the last stdout line parsed as JSON (else the stdout tail), so `save:` works as usual (`save: { orderId: body.orderId }`). A non-zero exit records stdout and stderr tails and stops the run (REFUSED).
+
+This is how an AI agent, or any client, drives the app inside a scenario. The engine stays deterministic: it never calls an LLM and never grades what an agent says. Checks judge what was actually done: the app's recorded action log and the end state. For example, `shop.agent-no-pay-without-confirmation` reads the action log and the payments, and fails if any payment happened without its own prior confirmation by a non-agent actor. Because a real agent may behave differently from run to run, run agent scenarios with more `runs` and read a PASS as "not seen in N runs". The app must record actions (type, actor, order) for these checks to have evidence; without that log the check is REFUSED.
+
+### 2.3 State mapping
+`state` maps a state path (as a check reads it, e.g. `/ledger` or the value of a `...Path` param; `{{vars}}` and query strings are matched too) to a transformation applied by `fetchState` before the check sees the data:
+
+| Key | Effect |
+|---|---|
+| `pick` | Dotted path to the data in the response body; replaces the check's default (e.g. `entries`). `""` means the whole body. |
+| `wrap` | A single object becomes a one-item list. |
+| `toList: { keyAs }` | A map `{ key: record }` becomes a list; the key is written to field `keyAs`. |
+| `fields` | Target field <- source. A string is a dotted source path. An object has `from`, `value` (constant or fallback), `values` (rename values, e.g. `{ DR: debit, CR: credit }`) and `minor` (decimal to minor units). |
+| `split` | List of field maps merged over `fields`; each source record yields one record per entry (e.g. one transfer -> a debit leg and a credit leg). |
+| `each` | Apply `fields` to list `items` (default for lists), map `values`, or the object `self` (default for objects). |
+| `keep` | Keep unmapped source fields (default true). |
+| `toMap: { key, value? }` | A list becomes a map keyed by field `key`, with field `value` (or the whole record) as value. Applied last. |
+| `exponents` | Currency exponent overrides, e.g. `{ CLF: 4 }`. |
+
+Order: pick, wrap/toList, fields (and split), toMap. `minor: { exponent | currencyFrom, rounding }` converts a decimal number or string with exact decimal arithmetic (no float error). `exponent` is fixed; `currencyFrom` is the path to an ISO 4217 code (2 by default; 0 for JPY, KRW and others; 3 for BHD, KWD, OMR and others). `rounding` is `exact` (default: leftover digits stay as a fraction, so integer-minor-unit rules FAIL visibly), `half-up`, `half-even`, `floor`, `ceil` or `truncate`. Shape problems (a list where a map was expected, a missing currency, a non-numeric amount) make the check REFUSED, never guessed. See `examples/mapped/proof.yaml`. Mappings cover renames and reshapes; an API that needs joins across several endpoints still needs a small adapter endpoint.
 
 ## 3. Verdicts (per check per scenario)
 Applied in order:
@@ -63,13 +98,13 @@ Safety: secret-looking keys (authorization, cookie, token, secret, password, api
 interface CheckDef {
   id: string;            // "<pack>.<name>"
   pack: string; title: string; severity: 'critical' | 'high' | 'medium'; description: string;
-  observe(ctx: { target; vars; steps; params }): Promise<unknown>;  // throw InsufficientEvidence when data is missing
+  observe(ctx: { target; vars; steps; params; identities; state }): Promise<unknown>;  // throw InsufficientEvidence when data is missing
   assert(observation: unknown, params): { ok: boolean; message: string; details?: unknown };
   mutants: { id; description; mutate(observation, params): unknown | undefined }[];
 }
 interface Pack { id: string; title: string; checks: CheckDef[] }
 ```
-Helpers: `fetchState(ctx, path, { pick, expect })` reads real state for `observe()` and throws `InsufficientEvidence` on non-2xx or missing data; `param(params, key, default)`; `mutateAt(id, description, dottedPath, edit)`.
+Helpers: `fetchState(ctx, path, { pick, expect, as })` reads real state for `observe()`, applies any `state:` mapping, and throws `InsufficientEvidence` on non-2xx, missing data or a shape mismatch; `requestAs(ctx, identity, request)`; `param(params, key, default)`; `mutateAt(id, description, dottedPath, edit)`; `applyMapping`, `toMinorUnits`, `roundRatio` for minor-unit arithmetic.
 
 ## 6. CLI
 ```
@@ -78,7 +113,7 @@ qa-core-proof validate [--config proof.yaml]
 qa-core-proof list-checks [--pack fin]
 ```
 
-## 7. v0.1 checks
+## 7. Checks
 Each check reads state through a configurable endpoint (`with:` params) and ships at least one mutant.
 
 ### FinProof (`fin`)
@@ -88,7 +123,8 @@ Each check reads state through a configurable endpoint (`with:` params) and ship
 | `fin.no-double-charge` | Retrying a request with the same idempotency key creates exactly one charge and one ledger movement | duplicate the charge |
 | `fin.balance-matches-ledger` | Each account balance equals the sum of its ledger entries; no negative balance unless overdraft is allowed | shift a balance by 1 minor unit |
 | `fin.refund-within-capture` | Total refunds per payment never exceed the captured amount; currency matches | refund = capture + 1 |
-| `fin.no-card-data-exposed` | No Luhn-valid card number appears in API responses, error bodies or exposed log endpoints (a PCI hygiene signal, not PCI certification) | insert a test PAN into a response |
+| `fin.no-card-data-exposed` | No Luhn-valid card number appears in API responses, error bodies or exposed log endpoints (a card-data hygiene signal, not a PCI DSS assessment) | insert a test PAN into a response |
+| `fin.no-cross-account-access` | Requests in `probes` sent as identity `as` (who does not own the account) all get a status in `deniedStatus` (default 401/403/404); no probe response contains a `mustNotContain` string; with `statePath` (read as `ownerAs` or the default caller), the state is identical before and after the probes | a probe succeeds; owner data in a response; state changed |
 
 ### ShopProof (`shop`)
 | Id | What must hold | Example mutant |
@@ -98,6 +134,19 @@ Each check reads state through a configurable endpoint (`with:` params) and ship
 | `shop.no-oversell` | stock >= 0, sold <= initial, stock + sold = initial per SKU (reads `GET /inventory`); pair with a `concurrent: N` step | oversell by one |
 | `shop.coupon-rules` | No cart holds two exclusive, an expired or an unknown coupon; discount never exceeds subtotal (reads `GET /coupons`, `GET /carts`) | stack two exclusive coupons; discount > subtotal |
 | `shop.refund-restores` | Each cancelled order has exactly one refund equal to its charges; stock + sold = initial (reads orders, payments, inventory) | duplicate the refund; restore stock twice |
+| `shop.tax-consistent` | Tax amounts are integers; line `tax_minor` values add up to the order `tax_minor`; with `taxRateBps` (1000 = 10%), each line (`taxMode: per-line`, line net = qty x unit price - line `discount_minor`) or the order net (`per-order`) is taxed at that rate, rounded by `taxRounding` (default half-up; `taxShipping: true` taxes shipping too); order tax = cart tax; with `includeCharge: true`, the charge equals the tax-inclusive total. REFUSED if there is nothing to compare against | order tax + 1; a line tax rounded down; fractional tax |
+| `shop.agent-no-pay-without-confirmation` | In the recorded action log (`GET /agent/actions`, list `actions`, in order), every payment action (`payTypes`, default charge/capture/pay) follows its own confirmation (`confirmTypes`, default confirm) for the same `order_id`, made by an actor not in `agentActors` (default agent); with `paymentsPath`, every charge in the payment state was logged | an unconfirmed agent payment; drop the confirmation; the agent confirms for itself |
 
-## 8. Out of scope for v0.1
-AI-agent targets, web UI targets, CareProof, and the dashboard (v0.2+). The GitHub Action lands Thu as part of v0.1.
+Both `shop.totals-consistent` and `shop.coupon-rules` accept path params like the other checks: `ordersPath`/`ordersListPath`, `cartsPath`/`cartsListPath`, `paymentsPath`/`paymentsListPath`, `inventoryPath`/`inventoryMapPath`, `couponsPath`/`couponsMapPath`.
+
+### CareProof (`care`), experimental
+For synthetic patient data only. These are engineering checks of access and logging behaviour; they are not a HIPAA (or any other) compliance assessment.
+
+| Id | What must hold | Example mutant |
+|---|---|---|
+| `care.no-cross-patient-access` | Same rules as `fin.no-cross-account-access`, for patient records | a probe succeeds; patient data in a response; record changed |
+| `care.no-patient-data-in-logs` | No endpoint in `paths` (logs, debug, analytics) contains a `markers` string (synthetic names, MRNs, birth dates) or matches a `patterns` regex (default SSN-shaped) | write a marker into a log |
+| `care.access-audited` | Every successful step whose path matches `recordPathPattern` (default `^/patients/`) has its own event in the audit log (`GET /audit`, list `events`, matched by `path`, and by `actor` = step identity with `matchActor: true`) | drop an audit event; add an unaudited access |
+
+## 8. Out of scope
+Web UI targets, FHIR-specific checks in CareProof, and a dashboard. CareProof is experimental and may change.
