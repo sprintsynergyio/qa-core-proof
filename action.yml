@@ -1,0 +1,81 @@
+name: QA-Core Proof
+description: Run QA-Core Proof scenarios against your app, upload the hashed evidence pack and write the verdict to the job summary.
+author: SprintSynergy
+branding: { icon: check-circle, color: green }
+inputs:
+  config:
+    description: Path to proof.yaml
+    default: proof.yaml
+  pack:
+    description: Only run checks from this pack (e.g. fin or shop). Empty runs all packs in the config.
+    default: ''
+  runs:
+    description: Override runs per scenario (1-50). Empty uses the config.
+    default: ''
+  allow-refused:
+    description: Treat REFUSED as success (exit 0)
+    default: 'false'
+  out:
+    description: Evidence output directory
+    default: proof-evidence
+  artifact-name:
+    description: Name of the uploaded evidence artifact
+    default: proof-evidence
+outputs:
+  verdict:
+    description: PASS, FAIL or REFUSED (ERROR if the run could not start)
+    value: ${{ steps.run.outputs.verdict }}
+  evidence-dir:
+    description: Directory of this run's evidence pack
+    value: ${{ steps.run.outputs.evidence-dir }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with: { node-version: 22 }
+    - name: Install and build qa-core-proof
+      shell: bash
+      working-directory: ${{ github.action_path }}
+      run: npm ci --no-audit --no-fund && npm run build
+    - name: Run proof
+      id: run
+      shell: bash
+      env:
+        PROOF_CONFIG: ${{ inputs.config }}
+        PROOF_PACK: ${{ inputs.pack }}
+        PROOF_RUNS: ${{ inputs.runs }}
+        PROOF_ALLOW_REFUSED: ${{ inputs.allow-refused }}
+        PROOF_OUT: ${{ inputs.out }}
+        PROOF_CLI: ${{ github.action_path }}/dist/cli.js
+      run: |
+        args=(run --config "$PROOF_CONFIG" --out "$PROOF_OUT")
+        [ -n "$PROOF_PACK" ] && args+=(--pack "$PROOF_PACK")
+        [ -n "$PROOF_RUNS" ] && args+=(--runs "$PROOF_RUNS")
+        [ "$PROOF_ALLOW_REFUSED" = "true" ] && args+=(--allow-refused)
+        set +e
+        node "$PROOF_CLI" "${args[@]}" | tee "$RUNNER_TEMP/proof.log"
+        code=${PIPESTATUS[0]}
+        set -e
+        verdict=$(sed -n 's/^Verdict: \([A-Z]*\).*/\1/p' "$RUNNER_TEMP/proof.log" | tail -1)
+        dir=$(sed -n 's/^Evidence: \(.*\) (sha256 .*/\1/p' "$RUNNER_TEMP/proof.log" | tail -1)
+        hash=$(sed -n 's/^Evidence: .*(sha256 \(.*\))$/\1/p' "$RUNNER_TEMP/proof.log" | tail -1)
+        echo "verdict=${verdict:-ERROR}" >> "$GITHUB_OUTPUT"
+        echo "evidence-dir=$dir" >> "$GITHUB_OUTPUT"
+        echo "code=$code" >> "$GITHUB_OUTPUT"
+        {
+          echo "### QA-Core Proof: ${verdict:-ERROR}"
+          echo
+          echo '```'
+          grep -E '^\s+(PASS|FAIL|REFUSED)\s' "$RUNNER_TEMP/proof.log" || true
+          echo '```'
+          [ -n "$hash" ] && echo "Evidence hash: \`$hash\` (artifact: ${{ inputs.artifact-name }})"
+        } >> "$GITHUB_STEP_SUMMARY"
+    - name: Upload evidence pack
+      if: always() && steps.run.outputs.evidence-dir != ''
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: ${{ steps.run.outputs.evidence-dir }}
+    - name: Set result
+      shell: bash
+      run: exit ${{ steps.run.outputs.code }}

@@ -1,0 +1,14 @@
+# Self-test for the GitHub Action (examples/smoke/server.mjs on port 4099).
+version: 1
+project: smoke-bank
+target:
+  baseUrl: http://127.0.0.1:4099
+  reset: { method: POST, path: /__reset }
+packs: [fin]
+runs: 2
+scenarios:
+  - id: transfers
+    steps:
+      - name: transfer
+        request: { method: POST, path: /transfers, body: { from: acc_1, to: acc_2, amount_minor: 1250 } }
+    checks: [fin.ledger-balanced]

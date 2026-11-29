@@ -1,0 +1,56 @@
+# ShopProof example. Runs against shop-demo (sprintsynergyio/qa-proof-demos), port 4020.
+version: 1
+project: shop-demo
+target:
+  baseUrl: http://localhost:4020
+  reset: { method: POST, path: /__reset }
+packs: [shop]
+runs: 3
+faults: true
+scenarios:
+  - id: checkout-with-coupon
+    description: Three items with a 10% coupon; totals must match from cart to order.
+    steps:
+      - { name: new cart, request: { method: POST, path: /carts }, save: { cartId: body.id } }
+      - { name: add items, request: { method: POST, path: "/carts/{{cartId}}/items", body: { sku: sku_2, qty: 3 } } }
+      - { name: coupon, request: { method: POST, path: "/carts/{{cartId}}/coupons", body: { code: SAVE10 } } }
+      - { name: checkout, request: { method: POST, path: /checkout, body: { cart_id: "{{cartId}}" } } }
+    checks: [shop.totals-consistent, shop.price-charged-matches-shown]
+
+  - id: price-change
+    description: The price changes after the item is in the cart; the charge must match the total shown at checkout.
+    steps:
+      - { name: new cart, request: { method: POST, path: /carts }, save: { cartId: body.id } }
+      - { name: add items, request: { method: POST, path: "/carts/{{cartId}}/items", body: { sku: sku_2, qty: 2 } } }
+      - { name: price change, request: { method: POST, path: /admin/prices, body: { sku: sku_2, price_minor: 1200 } } }
+      - { name: checkout, request: { method: POST, path: /checkout, body: { cart_id: "{{cartId}}" } } }
+    checks: [shop.price-charged-matches-shown, shop.totals-consistent]
+
+  - id: concurrent-buy
+    description: 8 buyers order the last 5 units at the same moment; at most 5 may succeed.
+    steps:
+      - name: buy now
+        request: { method: POST, path: /buy-now, body: { sku: sku_1, qty: 1 } }
+        concurrent: 8
+        expectStatus: [201, 409]
+    checks: [shop.no-oversell]
+
+  - id: coupons
+    description: A second exclusive coupon and an expired coupon must be rejected.
+    steps:
+      - { name: new cart, request: { method: POST, path: /carts }, save: { cartId: body.id } }
+      - { name: add items, request: { method: POST, path: "/carts/{{cartId}}/items", body: { sku: sku_2, qty: 2 } } }
+      - { name: first coupon, request: { method: POST, path: "/carts/{{cartId}}/coupons", body: { code: SAVE10 } } }
+      - { name: second exclusive coupon, request: { method: POST, path: "/carts/{{cartId}}/coupons", body: { code: FIVEOFF } }, expectStatus: [201, 422] }
+      - { name: expired coupon, request: { method: POST, path: "/carts/{{cartId}}/coupons", body: { code: SUMMER24 } }, expectStatus: [422] }
+    checks: [shop.coupon-rules]
+
+  - id: cancel-twice
+    description: An order is cancelled, then the cancel is repeated; refund and restock must happen once.
+    steps:
+      - { name: buy, request: { method: POST, path: /buy-now, body: { sku: sku_2, qty: 2 } }, save: { orderId: body.id } }
+      - { name: cancel, request: { method: POST, path: "/orders/{{orderId}}/cancel" } }
+      - { name: cancel again, request: { method: POST, path: "/orders/{{orderId}}/cancel" }, expectStatus: [200, 409] }
+    checks: [shop.refund-restores]
+evidence:
+  outDir: proof-evidence
