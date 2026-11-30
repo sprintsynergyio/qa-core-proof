@@ -18,7 +18,7 @@ const routes = (bodies: Record<string, unknown>): Target & { calls: string[] } =
     },
   };
 };
-const ctxFor = (target: Target, state: Record<string, unknown>, vars: Record<string, unknown> = {}) =>
+const ctxFor = (target: Target, state: Record<string, unknown> | undefined, vars: Record<string, unknown> = {}) =>
   ({ target, vars, steps: [], params: {}, state }) as Parameters<typeof fetchState>[0];
 const allKilled = (c: CheckDef, obs: unknown, params: Record<string, unknown> = {}) => {
   const f = injectFaults(c, obs, params);
