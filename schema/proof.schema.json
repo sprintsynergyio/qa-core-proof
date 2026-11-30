@@ -307,6 +307,9 @@
               "additionalProperties": {
                 "$ref": "#/$defs/fieldSpec"
               }
+            },
+            "negate": {
+              "type": "boolean"
             }
           }
         }

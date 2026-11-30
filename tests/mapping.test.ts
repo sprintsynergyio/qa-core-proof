@@ -132,3 +132,19 @@ describe('examples', () => {
     }
   });
 });
+
+describe('field negate', () => {
+  it('flips a negative decimal discount to a positive minor amount (Spree stores discounts as negative)', () => {
+    const out = applyMapping({ discount_total: '-5.00', zero: '0.00' }, { wrap: true, keep: false, fields: { discount_minor: { from: 'discount_total', minor: { exponent: 2 }, negate: true }, z: { from: 'zero', minor: { exponent: 2 }, negate: true } } });
+    expect(out).toEqual([{ discount_minor: 500, z: 0 }]);
+    expect(Object.is((out as { z: number }[])[0]?.z, -0)).toBe(false);
+  });
+  it('refuses to negate a non-number (a decimal string without minor:)', () => {
+    expect(() => applyMapping({ d: '-5.00' }, { wrap: true, fields: { d: { from: 'd', negate: true } } })).toThrow(InsufficientEvidence);
+  });
+  it('is accepted by the proof.yaml schema', () => {
+    const yaml = `version: 1\nproject: p\ntarget: { baseUrl: "http://x" }\npacks: [shop]\nstate:\n  /orders:\n    fields:\n      discount_minor: { from: discount_total, minor: { exponent: 2 }, negate: true }\nscenarios:\n  - { id: s, steps: [], checks: [shop.totals-consistent] }\n`;
+    expect(() => parseConfig(yaml)).not.toThrow();
+    expect(() => parseConfig(yaml.replace('negate: true', 'negate: yes-please'))).toThrow();
+  });
+});

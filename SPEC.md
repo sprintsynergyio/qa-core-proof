@@ -66,7 +66,7 @@ This is how an AI agent, or any client, drives the app inside a scenario. The en
 | `pick` | Dotted path to the data in the response body; replaces the check's default (e.g. `entries`). `""` means the whole body. |
 | `wrap` | A single object becomes a one-item list. |
 | `toList: { keyAs }` | A map `{ key: record }` becomes a list; the key is written to field `keyAs`. |
-| `fields` | Target field <- source. A string is a dotted source path. An object has `from`, `value` (constant or fallback), `values` (rename values, e.g. `{ DR: debit, CR: credit }`) `minor` (decimal to minor units) and `items` (a field map applied to each item of a nested list, e.g. a payment's `refunds`; `null` counts as an empty list). |
+| `fields` | Target field <- source. A string is a dotted source path. An object has `from`, `value` (constant or fallback), `values` (rename values, e.g. `{ DR: debit, CR: credit }`) `minor` (decimal to minor units), `negate` (flip the sign after `minor`, for apps that store discounts as negative amounts; a non-number is REFUSED) and `items` (a field map applied to each item of a nested list, e.g. a payment's `refunds`; `null` counts as an empty list). |
 | `split` | List of field maps merged over `fields`; each source record yields one record per entry (e.g. one transfer -> a debit leg and a credit leg). |
 | `each` | Apply `fields` to list `items` (default for lists), map `values`, or the object `self` (default for objects). |
 | `keep` | Keep unmapped source fields (default true). |

@@ -3,6 +3,7 @@
 ## Unreleased (0.3.0)
 
 - State joins (`join:` in a `state:` mapping): combine data from several GETs (for example products plus order lines, or orders plus payments) without an adapter endpoint. Modes `many`, `one`, `sum` and `count`, with `unwind`, `where` and composite keys. Ambiguous or incomplete joins make the check REFUSED.
+- State mapping field option `negate: true` flips the sign of a number after `minor:` conversion, for apps that report discounts as negative amounts (Spree 6). A non-number is REFUSED.
 
 ## 0.2.0 (2026-11-30)
 

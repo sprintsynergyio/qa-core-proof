@@ -25,6 +25,8 @@ export type FieldSpec =
       };
       /** Map each item of a nested list, e.g. a payment's `refunds`. `null` counts as an empty list. Unmapped item fields follow the mapping's `keep`. */
       items?: Record<string, FieldSpec>;
+      /** Flip the sign of a number (after `minor`), e.g. a discount the app stores as a negative amount. A non-number is refused. */
+      negate?: boolean;
     };
 
 /**
@@ -152,6 +154,10 @@ function mapRecord(rec: unknown, m: StateMapping): unknown {
     if (v === undefined) continue;
     if (s.values && (typeof v === 'string' || typeof v === 'number') && String(v) in s.values) v = s.values[String(v)];
     if (s.minor) v = toMinorUnits(v, exponentFor(rec, s.minor, m.exponents ?? {}), s.minor.rounding ?? 'exact');
+    if (s.negate) {
+      if (typeof v !== 'number' || !Number.isFinite(v)) throw new InsufficientEvidence(`state mapping negate: "${s.from ?? field}" is not a number (add minor: to convert a decimal string)`);
+      v = v === 0 ? 0 : -v;
+    }
     if (s.items) {
       if (v === null) v = []; // e.g. Hyperswitch returns refunds: null for a payment with no refunds
       if (!Array.isArray(v)) throw new InsufficientEvidence(`state mapping items: "${s.from ?? field}" is not a list`);
