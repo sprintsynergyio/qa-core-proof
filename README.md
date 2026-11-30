@@ -35,7 +35,7 @@ Pack ids for `--pack`: `fin`, `shop`, `care` (experimental). Exit codes: 0 PASS,
 A scenario step can run a command (`exec:`) instead of an HTTP request, for example an AI shopping agent that drives your app. Proof does not call an LLM or grade what the agent says. It judges what was actually done, from your app's action log and end state: `shop.agent-no-pay-without-confirmation` fails if any payment happened before the shopper confirmed it. See SPEC.md section 2.2.
 
 ## Apps with other field names
-Checks expect fields like `amount_minor` in integer minor units. If your API uses other names or decimal amounts, map them in proof.yaml under `state:` instead of writing a shim: rename fields, reshape lists and maps, split a transfer into debit and credit legs, and convert decimals to minor units with a stated rounding rule and currency exponent. See `examples/mapped/proof.yaml` and SPEC.md section 2.3.
+Checks expect fields like `amount_minor` in integer minor units. If your API uses other names or decimal amounts, map them in proof.yaml under `state:` instead of writing a shim: rename fields, reshape lists and maps, split a transfer into debit and credit legs, convert decimals to minor units with a stated rounding rule and currency exponent, and join data from several endpoints (for example inventory from products plus order lines). Ambiguous joins are REFUSED, never guessed. See `examples/mapped/proof.yaml`, `examples/joined/proof.yaml` and SPEC.md sections 2.3 and 2.4.
 
 See [SPEC.md](SPEC.md) for the proof.yaml schema, verdict rules, evidence format and what each check reads.
 

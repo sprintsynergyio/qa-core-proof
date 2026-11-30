@@ -25,6 +25,8 @@ export type FieldSpec =
       };
       /** Map each item of a nested list, e.g. a payment's `refunds`. `null` counts as an empty list. Unmapped item fields follow the mapping's `keep`. */
       items?: Record<string, FieldSpec>;
+      /** Flip the sign of a number (after `minor`), e.g. a discount the app stores as a negative amount. A non-number is refused. */
+      negate?: boolean;
     };
 
 /**
@@ -49,6 +51,40 @@ export interface StateMapping {
   keep?: boolean;
   /** Currency exponent overrides, e.g. { CLF: 4 }. */
   exponents?: Record<string, number>;
+  /** Combine data from other reads into each record (applied after fields/split, before toMap). */
+  join?: JoinSpec[];
+}
+
+/**
+ * Bring records from another GET into each record of this mapping, matched on key fields.
+ * Anything that cannot be matched unambiguously makes the check REFUSED.
+ */
+export interface JoinSpec {
+  /** Path to GET ({{vars}} allowed). */
+  path: string;
+  /** Dotted path to the list in that response; "" (default) for the whole body. */
+  pick?: string;
+  /** Make one record per item of this nested list (e.g. an order's `items`); the parent is available as `$parent`. */
+  unwind?: string;
+  /** Keep only joined records whose fields equal these values (a list means any of them). Checked after `fields`. */
+  where?: Record<string, unknown>;
+  /** Field mapping for the joined records (same rules as `fields`). */
+  fields?: Record<string, FieldSpec>;
+  /** Keep unmapped fields of joined records (default true). */
+  keep?: boolean;
+  /** Match keys: { joinedField: thisField }. Several pairs form a composite key. Values compare as strings. */
+  on: Record<string, string>;
+  /** Field to write on each record. Must not exist already. */
+  as: string;
+  /**
+   * `many` (default): list of matches. `one`: exactly one match (more is ambiguous; none is REFUSED unless `optional`).
+   * `sum`: sum of `value` over matches (0 when none). `count`: number of matches.
+   */
+  mode?: 'many' | 'one' | 'sum' | 'count';
+  /** Field of the joined record to sum (mode `sum`) or to take instead of the whole record (`many`/`one`). */
+  value?: string;
+  /** Mode `one`: allow no match (the field is then left out). */
+  optional?: boolean;
 }
 
 /** ISO 4217 minor-unit exponents that differ from 2. */
@@ -118,6 +154,10 @@ function mapRecord(rec: unknown, m: StateMapping): unknown {
     if (v === undefined) continue;
     if (s.values && (typeof v === 'string' || typeof v === 'number') && String(v) in s.values) v = s.values[String(v)];
     if (s.minor) v = toMinorUnits(v, exponentFor(rec, s.minor, m.exponents ?? {}), s.minor.rounding ?? 'exact');
+    if (s.negate) {
+      if (typeof v !== 'number' || !Number.isFinite(v)) throw new InsufficientEvidence(`state mapping negate: "${s.from ?? field}" is not a number (add minor: to convert a decimal string)`);
+      v = v === 0 ? 0 : -v;
+    }
     if (s.items) {
       if (v === null) v = []; // e.g. Hyperswitch returns refunds: null for a payment with no refunds
       if (!Array.isArray(v)) throw new InsufficientEvidence(`state mapping items: "${s.from ?? field}" is not a list`);
@@ -129,8 +169,92 @@ function mapRecord(rec: unknown, m: StateMapping): unknown {
   return out;
 }
 
+const keyOf = (rec: unknown, fields: string[], what: string): string => {
+  const parts = fields.map((f) => {
+    const v = getPath(rec, f);
+    if (v === undefined || v === null || (typeof v === 'object')) throw new InsufficientEvidence(`state join: ${what} without a usable key "${f}"`);
+    return String(v);
+  });
+  return JSON.stringify(parts);
+};
+
+/** Turn a joined response into a list of records: unwind, map fields, filter with `where`. Pure. */
+export function prepareJoined(value: unknown, j: JoinSpec): Record<string, unknown>[] {
+  let list: unknown[];
+  if (Array.isArray(value)) list = value;
+  else if (isObj(value)) list = [value];
+  else throw new InsufficientEvidence(`state join ${j.path}: expected a list${j.pick ? ` at "${j.pick}"` : ''}`);
+  if (j.unwind) {
+    list = list.flatMap((parent) => {
+      const items = getPath(parent, j.unwind!);
+      if (items === null || items === undefined) return [];
+      if (!Array.isArray(items)) throw new InsufficientEvidence(`state join ${j.path}: "${j.unwind}" is not a list`);
+      return items.map((it) => (isObj(it) ? { ...it, $parent: parent } : { value: it, $parent: parent }));
+    });
+  }
+  const mapped = list.map((r) => {
+    if (!isObj(r)) throw new InsufficientEvidence(`state join ${j.path}: expected each record to be an object`);
+    return j.fields ? (mapRecord(r, { fields: j.fields, keep: j.keep }) as Record<string, unknown>) : r;
+  });
+  if (!j.where) return mapped;
+  return mapped.filter((r) =>
+    Object.entries(j.where!).every(([f, want]) => {
+      const got = getPath(r, f);
+      return Array.isArray(want) ? want.some((w) => String(w) === String(got)) : String(want) === String(got);
+    }),
+  );
+}
+
+function joinInto(rec: unknown, j: JoinSpec, index: Map<string, Record<string, unknown>[]>): unknown {
+  if (!isObj(rec)) throw new InsufficientEvidence('state join: expected each record to be an object');
+  if (j.as in rec) throw new InsufficientEvidence(`state join ${j.path}: field "${j.as}" already exists; pick another "as"`);
+  const matches = index.get(keyOf(rec, Object.values(j.on), 'a record')) ?? [];
+  const take = (r: Record<string, unknown>) => (j.value ? getPath(r, j.value) : r);
+  const mode = j.mode ?? 'many';
+  const out: Record<string, unknown> = { ...rec };
+  if (mode === 'many') out[j.as] = matches.map(take);
+  else if (mode === 'count') out[j.as] = matches.length;
+  else if (mode === 'sum') {
+    if (!j.value) throw new InsufficientEvidence(`state join ${j.path}: mode sum needs "value"`);
+    let total = 0;
+    for (const r of matches) {
+      const n = getPath(r, j.value);
+      if (typeof n !== 'number' || !Number.isFinite(n)) throw new InsufficientEvidence(`state join ${j.path}: "${j.value}" is not a number (${JSON.stringify(n)})`);
+      total += n;
+    }
+    out[j.as] = total;
+  } else {
+    if (matches.length > 1) throw new InsufficientEvidence(`state join ${j.path}: ambiguous, ${matches.length} records match ${keyOf(rec, Object.values(j.on), 'a record')} for "${j.as}"`);
+    if (matches.length === 0) {
+      if (!j.optional) throw new InsufficientEvidence(`state join ${j.path}: no record matches ${keyOf(rec, Object.values(j.on), 'a record')} for "${j.as}"`);
+      return out;
+    }
+    out[j.as] = take(matches[0]!);
+  }
+  return out;
+}
+
+/** Join prepared records (see prepareJoined) into one value: a list, a map of records, or a single record. Pure. */
+export function applyJoin(value: unknown, j: JoinSpec, joined: Record<string, unknown>[], each: 'items' | 'values' | 'self' = Array.isArray(value) ? 'items' : 'self'): unknown {
+  if (!Object.keys(j.on).length) throw new InsufficientEvidence(`state join ${j.path}: "on" needs at least one key pair`);
+  const index = new Map<string, Record<string, unknown>[]>();
+  for (const r of joined) {
+    const k = keyOf(r, Object.keys(j.on), `joined record from ${j.path}`);
+    index.set(k, [...(index.get(k) ?? []), r]);
+  }
+  if (each === 'items') {
+    if (!Array.isArray(value)) throw new InsufficientEvidence(`state join ${j.path}: expected a list to join into`);
+    return value.map((r) => joinInto(r, j, index));
+  }
+  if (each === 'values') {
+    if (!isObj(value)) throw new InsufficientEvidence(`state join ${j.path}: each: values needs a map`);
+    return Object.fromEntries(Object.entries(value).map(([k, r]) => [k, joinInto(r, j, index)]));
+  }
+  return joinInto(value, j, index);
+}
+
 /** Apply a state mapping to the picked value of a response. Pure; throws InsufficientEvidence on shape problems. */
-export function applyMapping(value: unknown, m: StateMapping): unknown {
+export function applyMapping(value: unknown, m: StateMapping, joined?: Record<string, unknown>[][]): unknown {
   let v = value;
   if (m.wrap && !Array.isArray(v)) v = v === undefined || v === null ? [] : [v];
   if (m.toList) {
@@ -145,6 +269,12 @@ export function applyMapping(value: unknown, m: StateMapping): unknown {
     if (!isObj(v)) throw new InsufficientEvidence('state mapping each: values needs a map');
     v = Object.fromEntries(Object.entries(v).map(([k, r]) => [k, mapRecord(r, m)]));
   } else v = mapRecord(v, m);
+  if (m.join?.length) {
+    if (!joined || joined.length !== m.join.length) throw new InsufficientEvidence('state join: joined data was not read (use fetchState)');
+    m.join.forEach((j, i) => {
+      v = applyJoin(v, j, joined[i]!, each);
+    });
+  }
   if (m.toMap) {
     if (!Array.isArray(v)) throw new InsufficientEvidence('state mapping toMap: expected a list');
     const out: Record<string, unknown> = {};

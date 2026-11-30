@@ -66,14 +66,33 @@ This is how an AI agent, or any client, drives the app inside a scenario. The en
 | `pick` | Dotted path to the data in the response body; replaces the check's default (e.g. `entries`). `""` means the whole body. |
 | `wrap` | A single object becomes a one-item list. |
 | `toList: { keyAs }` | A map `{ key: record }` becomes a list; the key is written to field `keyAs`. |
-| `fields` | Target field <- source. A string is a dotted source path. An object has `from`, `value` (constant or fallback), `values` (rename values, e.g. `{ DR: debit, CR: credit }`) `minor` (decimal to minor units) and `items` (a field map applied to each item of a nested list, e.g. a payment's `refunds`; `null` counts as an empty list). |
+| `fields` | Target field <- source. A string is a dotted source path. An object has `from`, `value` (constant or fallback), `values` (rename values, e.g. `{ DR: debit, CR: credit }`) `minor` (decimal to minor units), `negate` (flip the sign after `minor`, for apps that store discounts as negative amounts; a non-number is REFUSED) and `items` (a field map applied to each item of a nested list, e.g. a payment's `refunds`; `null` counts as an empty list). |
 | `split` | List of field maps merged over `fields`; each source record yields one record per entry (e.g. one transfer -> a debit leg and a credit leg). |
 | `each` | Apply `fields` to list `items` (default for lists), map `values`, or the object `self` (default for objects). |
 | `keep` | Keep unmapped source fields (default true). |
 | `toMap: { key, value? }` | A list becomes a map keyed by field `key`, with field `value` (or the whole record) as value. Applied last. |
 | `exponents` | Currency exponent overrides, e.g. `{ CLF: 4 }`. |
+| `join` | List of reads to combine into each record (see 2.4). |
 
-Order: pick, wrap/toList, fields (and split), toMap. `minor: { exponent | currencyFrom, rounding }` converts a decimal number or string with exact decimal arithmetic (no float error). `exponent` is fixed; `currencyFrom` is the path to an ISO 4217 code (2 by default; 0 for JPY, KRW and others; 3 for BHD, KWD, OMR and others). `rounding` is `exact` (default: leftover digits stay as a fraction, so integer-minor-unit rules FAIL visibly), `half-up`, `half-even`, `floor`, `ceil` or `truncate`. Shape problems (a list where a map was expected, a missing currency, a non-numeric amount) make the check REFUSED, never guessed. See `examples/mapped/proof.yaml`. Mappings cover renames and reshapes; an API that needs joins across several endpoints still needs a small adapter endpoint.
+Order: pick, wrap/toList, fields (and split), join, toMap. `minor: { exponent | currencyFrom, rounding }` converts a decimal number or string with exact decimal arithmetic (no float error). `exponent` is fixed; `currencyFrom` is the path to an ISO 4217 code (2 by default; 0 for JPY, KRW and others; 3 for BHD, KWD, OMR and others). `rounding` is `exact` (default: leftover digits stay as a fraction, so integer-minor-unit rules FAIL visibly), `half-up`, `half-even`, `floor`, `ceil` or `truncate`. Shape problems (a list where a map was expected, a missing currency, a non-numeric amount) make the check REFUSED, never guessed. See `examples/mapped/proof.yaml`.
+
+### 2.4 Joins across endpoints
+A mapping's `join` combines data from other GETs, so an app whose state is spread over several endpoints (orders, payments, inventory) needs no adapter endpoint. Each entry:
+
+| Key | Effect |
+|---|---|
+| `path` | Path to GET (`{{vars}}` allowed), read with the same identity as the main read. |
+| `pick` | Where the list is in that response (`""`, the default, is the whole body; a single object counts as one record). |
+| `unwind` | One record per item of this nested list (e.g. an order's `lines`); the parent record is available as `$parent`. |
+| `fields`, `keep` | Field mapping for the joined records, as in `fields`. |
+| `where` | Keep only joined records whose fields equal these values (a list means any of them); applied after `fields`. |
+| `on` | Match keys `{ joinedField: thisField }`; several pairs form a composite key. Values compare as strings. |
+| `as` | Field written on each record. |
+| `mode` | `many` (default): list of matches. `one`: exactly one match. `sum`: sum of `value` over matches (0 when none). `count`: number of matches. |
+| `value` | Field of the joined record to sum (`sum`), or to take instead of the whole record (`many`, `one`). |
+| `optional` | Mode `one` only: no match leaves the field out instead of REFUSED. |
+
+Joins run after `fields`/`split` and before `toMap`, on each list item, map value (`each: values`) or the single object. A join never guesses. The check is REFUSED when the read fails, when two records match where `one` was asked for (ambiguous), when nothing matches a required `one`, when a key is missing or not a scalar on either side, when `as` would overwrite an existing field, or when a `sum` value is not a number. See `examples/joined/proof.yaml`.
 
 ## 3. Verdicts (per check per scenario)
 Applied in order:

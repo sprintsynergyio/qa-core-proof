@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased (0.3.0)
+
+- State joins (`join:` in a `state:` mapping): combine data from several GETs (for example products plus order lines, or orders plus payments) without an adapter endpoint. Modes `many`, `one`, `sum` and `count`, with `unwind`, `where` and composite keys. Ambiguous or incomplete joins make the check REFUSED.
+- State mapping field option `negate: true` flips the sign of a number after `minor:` conversion, for apps that report discounts as negative amounts (Spree 6). A non-number is REFUSED.
+
 ## 0.2.0 (2026-11-30)
 
 - State field mapping (`state:` in proof.yaml): per state source, pick, rename fields and values, wrap/unwrap lists, list-to-map and map-to-list, split one record into several (debit and credit legs), and decimal-to-minor-unit conversion with a stated rounding rule (exact, half-up, half-even, floor, ceil, truncate) and ISO 4217 currency exponents. Lets checks read apps with other field names without a shim.
