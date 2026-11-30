@@ -30,7 +30,12 @@ export function validateSchema(value: unknown, schema: Schema = proofSchema(), r
   }
   if (Array.isArray(schema.oneOf)) {
     const passing = (schema.oneOf as Schema[]).filter((s) => validateSchema(value, s, root, at).length === 0);
-    if (passing.length !== 1) return [`${at}: does not match exactly one allowed form`];
+    if (passing.length !== 1) {
+      // When exactly one form has the right JSON type, report its specific problems.
+      const sameType = (schema.oneOf as Schema[]).filter((s) => typeof s.type !== 'string' || s.type === t || (s.type === 'number' && t === 'integer'));
+      if (passing.length === 0 && sameType.length === 1) return validateSchema(value, sameType[0]!, root, at);
+      return [`${at}: does not match exactly one allowed form`];
+    }
   }
   if (t === 'string') {
     const s = value as string;

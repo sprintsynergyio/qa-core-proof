@@ -1,3 +1,5 @@
+import type { StateMapping } from './mapping.js';
+
 export type Verdict = 'PASS' | 'FAIL' | 'REFUSED';
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 export type Severity = 'critical' | 'high' | 'medium';
@@ -11,13 +13,32 @@ export interface RequestSpec {
 
 export interface StepSpec {
   name: string;
-  request: RequestSpec;
+  /** Required unless `exec` is set. */
+  request?: RequestSpec;
   /** Variables to capture from the response, e.g. { orderId: "body.id" }. */
   save?: Record<string, string>;
   /** Allowed status codes. Default: any 2xx. */
   expectStatus?: number[];
   /** Send this request N times at once (e.g. to test overselling). Each response must match expectStatus. */
   concurrent?: number;
+  /** Send as this identity (headers from `identities`), e.g. a second user or an AI agent. */
+  as?: string;
+  /** Run a local command instead of an HTTP request (e.g. an AI agent or scripted client that drives the app). */
+  exec?: ExecSpec;
+}
+
+export interface ExecSpec {
+  command: string;
+  args?: string[];
+  /** Extra environment. Values may use ${ENV} and {{vars}}. PROOF_BASE_URL and PROOF_RUN are always set. */
+  env?: Record<string, string>;
+  timeoutMs?: number;
+}
+
+export interface IdentitySpec {
+  /** Headers sent for this identity. Values may use ${ENV} and {{vars}}; never written to evidence. */
+  headers: Record<string, string>;
+  description?: string;
 }
 
 export interface CheckRef {
@@ -50,6 +71,10 @@ export interface ProofConfig {
   faults: boolean;
   scenarios: ScenarioSpec[];
   evidence: { outDir: string };
+  /** Named callers (users, tenants, AI agents) that steps and checks can act as. */
+  identities?: Record<string, IdentitySpec>;
+  /** Field mapping per state source path, so checks can read apps with other field names or decimal amounts. */
+  state?: Record<string, StateMapping>;
 }
 
 export interface HttpResponse {
@@ -63,6 +88,8 @@ export interface Target {
 
 export interface StepRecord {
   name: string;
+  /** Identity the step ran as, if any. */
+  as?: string;
   method: string;
   path: string;
   status: number;
@@ -75,6 +102,10 @@ export interface CheckContext {
   vars: Record<string, unknown>;
   steps: StepRecord[];
   params: Record<string, unknown>;
+  /** Identities from proof.yaml (header templates, resolved at request time). */
+  identities?: Record<string, IdentitySpec>;
+  /** State field mappings from proof.yaml. */
+  state?: Record<string, StateMapping>;
 }
 
 export interface AssertOutcome {

@@ -1,0 +1,31 @@
+# CareProof example (EXPERIMENTAL). Use synthetic patients only, never real patient data.
+# CareProof checks access and logging behaviour; it is not a HIPAA (or any other) compliance assessment.
+# Assumed API (replace with yours): GET /patients/:id, GET /audit -> { events: [{ path, actor }] }, GET /__logs.
+version: 1
+project: clinic-demo
+target:
+  baseUrl: http://localhost:4030
+  reset: { method: POST, path: /__reset }
+identities:
+  patient1: { headers: { authorization: "Bearer ${PATIENT1_TOKEN}" } }   # synthetic patient p1
+  patient2: { headers: { authorization: "Bearer ${PATIENT2_TOKEN}" } }   # synthetic patient p2
+packs: [care]
+runs: 3
+scenarios:
+  - id: patient-records
+    description: Patient 1 reads their own record; patient 2 must not read or change it; logs carry no identifiers; every read is audited.
+    steps:
+      - { name: patient 1 reads own record, as: patient1, request: { method: GET, path: /patients/p1 } }
+    checks:
+      - id: care.no-cross-patient-access
+        with:
+          as: patient2
+          probes:
+            - { method: GET, path: /patients/p1 }
+            - { method: PATCH, path: /patients/p1, body: { phone: "555-0100" } }
+          mustNotContain: [Jane Synthetic, MRN-000001]
+          statePath: /patients/p1
+          ownerAs: patient1
+      - id: care.no-patient-data-in-logs
+        with: { paths: [/__logs], markers: [Jane Synthetic, MRN-000001, "1970-01-01"] }
+      - { id: care.access-audited, with: { matchActor: false } }

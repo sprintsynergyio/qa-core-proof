@@ -1,0 +1,38 @@
+# State field mapping: point FinProof at a ledger API that does not use QA-Core Proof's field names.
+# This imaginary API returns one record per transfer with a decimal amount, and balances as a list:
+#   GET /api/transactions -> { "data": [ { "id": "t1", "source": "@alice", "destination": "@bob", "amount": "12.50", "currency": "USD" } ] }
+#   GET /api/balances     -> { "data": [ { "balance_id": "@alice", "balance": "87.50", "currency": "USD" } ] }
+# Check your app's API docs for its real field names; nothing here is specific to one product.
+version: 1
+project: mapped-ledger
+target:
+  baseUrl: http://localhost:5001
+  headers: { authorization: "Bearer ${LEDGER_TOKEN}" }
+packs: [fin]
+runs: 3
+state:
+  /api/transactions:
+    pick: data
+    keep: false
+    fields:
+      txId: id
+      # Decimal string -> integer minor units. Exponent comes from the ISO 4217 currency (USD 2, JPY 0, KWD 3).
+      # rounding: exact keeps fractions (so a 12.345 USD amount fails the integer rule); or half-up, half-even, floor, ceil, truncate.
+      amount_minor: { from: amount, minor: { currencyFrom: currency, rounding: exact } }
+    split:   # one transfer -> a debit leg and a credit leg
+      - { account: source, direction: { value: debit } }
+      - { account: destination, direction: { value: credit } }
+  /api/balances:
+    pick: data
+    fields:
+      amount_minor: { from: balance, minor: { currencyFrom: currency } }
+    toMap: { key: balance_id, value: amount_minor }   # list -> { "@alice": 8750, ... }
+scenarios:
+  - id: transfer
+    steps:
+      - name: transfer
+        request: { method: POST, path: /api/transactions, body: { source: "@alice", destination: "@bob", amount: "12.50", currency: USD } }
+    checks:
+      - { id: fin.ledger-balanced, with: { ledgerPath: /api/transactions } }
+      - id: fin.balance-matches-ledger
+        with: { accountsPath: /api/balances, ledgerPath: /api/transactions, allowNegative: ["@world"] }

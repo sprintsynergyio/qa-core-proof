@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { parse } from 'yaml';
-import type { ProofConfig, RequestSpec } from './types.js';
+import type { StateMapping } from './mapping.js';
+import type { ExecSpec, IdentitySpec, ProofConfig, RequestSpec } from './types.js';
 import { validateSchema } from './schema.js';
 
 export class ConfigError extends Error {
@@ -65,7 +66,10 @@ export function validateConfig(raw: unknown, knownChecks?: Set<string>): ProofCo
           const sw = `${w}.steps[${j}]`;
           if (!isObj(st)) return void p.push(`${sw}: must be a map`);
           if (typeof st.name !== 'string' || !st.name) p.push(`${sw}.name: required`);
-          checkRequest(st.request, `${sw}.request`, p);
+          if ((st.request === undefined) === (st.exec === undefined)) p.push(`${sw}: needs exactly one of request or exec`);
+          if (st.request !== undefined) checkRequest(st.request, `${sw}.request`, p);
+          if (st.as !== undefined && !(isObj(raw.identities) && typeof st.as === 'string' && st.as in raw.identities)) p.push(`${sw}.as: unknown identity "${String(st.as)}"`);
+          if (st.exec !== undefined && st.as !== undefined) p.push(`${sw}: "as" applies to HTTP requests, not exec`);
           if (st.save !== undefined && !isObj(st.save)) p.push(`${sw}.save: must be a map of name: path`);
           if (st.concurrent !== undefined && (!Number.isInteger(st.concurrent) || (st.concurrent as number) < 2)) p.push(`${sw}.concurrent: integer >= 2`);
           if (st.expectStatus !== undefined && (!Array.isArray(st.expectStatus) || st.expectStatus.some((x) => !Number.isInteger(x)))) {
@@ -101,6 +105,8 @@ export function validateConfig(raw: unknown, knownChecks?: Set<string>): ProofCo
     packs: packs as string[],
     runs: runs as number,
     faults: faults as boolean,
+    identities: (raw.identities as Record<string, IdentitySpec> | undefined) ?? {},
+    state: (raw.state as Record<string, StateMapping> | undefined) ?? {},
     evidence: { outDir: ((evidence as Record<string, unknown>).outDir as string) ?? 'proof-evidence' },
     scenarios: (scenarios as Record<string, unknown>[]).map((s) => ({
       id: s.id as string,
@@ -108,7 +114,9 @@ export function validateConfig(raw: unknown, knownChecks?: Set<string>): ProofCo
       runs: s.runs as number | undefined,
       steps: (s.steps as Record<string, unknown>[]).map((st) => ({
         name: st.name as string,
-        request: normReq(st.request as Record<string, unknown>),
+        ...(st.request ? { request: normReq(st.request as Record<string, unknown>) } : {}),
+        ...(st.exec ? { exec: st.exec as ExecSpec } : {}),
+        ...(st.as ? { as: st.as as string } : {}),
         save: st.save as Record<string, string> | undefined,
         expectStatus: st.expectStatus as number[] | undefined,
         concurrent: st.concurrent as number | undefined,

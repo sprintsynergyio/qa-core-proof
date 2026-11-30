@@ -1,26 +1,46 @@
-import type { CheckContext } from './types.js';
+import { applyMapping } from './mapping.js';
+import type { CheckContext, HttpResponse, RequestSpec } from './types.js';
 import { InsufficientEvidence } from './types.js';
 import { applyVars, getPath } from './util.js';
 
 export interface FetchStateOptions {
-  /** Dotted path inside the response body to return, e.g. "entries". */
+  /** Dotted path inside the response body to return, e.g. "entries". A `state:` mapping's `pick` overrides it. */
   pick?: string;
-  /** Expected JSON type of the returned value. */
+  /** Expected JSON type of the returned value (checked after mapping). */
   expect?: 'array' | 'object';
+  /** Read as this identity (see `identities` in proof.yaml). */
+  as?: string;
+}
+
+/** Headers for a named identity, with {{vars}} applied. ${ENV} is resolved later by the target. */
+export function identityHeaders(ctx: Pick<CheckContext, 'identities' | 'vars'>, name: string | undefined): Record<string, string> {
+  if (!name) return {};
+  const id = ctx.identities?.[name];
+  if (!id) throw new InsufficientEvidence(`Unknown identity "${name}" (define it under identities:)`);
+  return applyVars(id.headers, ctx.vars);
+}
+
+/** Send a request as a named identity (or the default caller when `as` is undefined). */
+export async function requestAs(ctx: CheckContext, as: string | undefined, req: RequestSpec): Promise<HttpResponse> {
+  const resolved = applyVars(req, ctx.vars);
+  return ctx.target.request({ ...resolved, headers: { ...(resolved.headers ?? {}), ...identityHeaders(ctx, as) } });
 }
 
 /**
  * Read real end state for a check's observe(): GET `path` ({{vars}} allowed) and return
- * the body (or a picked part). Missing or unexpected data throws InsufficientEvidence,
- * so the check is REFUSED instead of guessed.
+ * the body (or a picked part), after any `state:` field mapping for that path. Missing or
+ * unexpected data throws InsufficientEvidence, so the check is REFUSED instead of guessed.
  */
 export async function fetchState(ctx: CheckContext, path: string, opts: FetchStateOptions = {}): Promise<unknown> {
   const resolved = applyVars(path, ctx.vars);
-  const res = await ctx.target.request({ method: 'GET', path: resolved });
+  const mapping = ctx.state?.[path] ?? ctx.state?.[resolved] ?? ctx.state?.[resolved.split('?')[0]!];
+  const res = await ctx.target.request({ method: 'GET', path: resolved, headers: opts.as ? identityHeaders(ctx, opts.as) : undefined });
   if (res.status < 200 || res.status >= 300) throw new InsufficientEvidence(`GET ${resolved} returned HTTP ${res.status}`);
-  const value = opts.pick ? getPath(res.body, opts.pick) : res.body;
-  if (value === undefined || value === null) throw new InsufficientEvidence(`GET ${resolved}: no data${opts.pick ? ` at "${opts.pick}"` : ''}`);
-  if (opts.expect === 'array' && !Array.isArray(value)) throw new InsufficientEvidence(`GET ${resolved}: expected a list${opts.pick ? ` at "${opts.pick}"` : ''}`);
+  const pick = mapping?.pick !== undefined ? mapping.pick : opts.pick;
+  let value = pick ? getPath(res.body, pick) : res.body;
+  if (value === undefined || value === null) throw new InsufficientEvidence(`GET ${resolved}: no data${pick ? ` at "${pick}"` : ''}`);
+  if (mapping) value = applyMapping(value, mapping);
+  if (opts.expect === 'array' && !Array.isArray(value)) throw new InsufficientEvidence(`GET ${resolved}: expected a list${pick ? ` at "${pick}"` : ''}`);
   if (opts.expect === 'object' && (typeof value !== 'object' || Array.isArray(value))) throw new InsufficientEvidence(`GET ${resolved}: expected an object`);
   return value;
 }
