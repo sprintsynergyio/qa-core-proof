@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (planned 0.2.0)
+## 0.2.0 (2026-11-30)
 
 - State field mapping (`state:` in proof.yaml): per state source, pick, rename fields and values, wrap/unwrap lists, list-to-map and map-to-list, split one record into several (debit and credit legs), and decimal-to-minor-unit conversion with a stated rounding rule (exact, half-up, half-even, floor, ceil, truncate) and ISO 4217 currency exponents. Lets checks read apps with other field names without a shim.
 - Identities (`identities:` and `as:` on steps): named callers with their own headers, for multi-user and agent scenarios.
@@ -9,6 +9,9 @@
 - ShopProof: `shop.tax-consistent` (critical) and `shop.agent-no-pay-without-confirmation` (critical). `shop.coupon-rules` now takes `couponsMapPath` like other path params.
 - CareProof (`--pack care`), experimental: `care.no-cross-patient-access`, `care.no-patient-data-in-logs`, `care.access-audited`. Synthetic data only; not a HIPAA assessment.
 - Every new check ships mutants and must detect them to PASS. Schema errors inside `oneOf` fields now name the actual problem.
+- Dev: `npm test` builds first, so a fresh clone passes; a test keeps the version and the README Action pin in step.
+
+Not a compliance assessment (PCI DSS, HIPAA, DORA, the EU AI Act or similar). A PASS means the checked problems were not seen in N runs.
 
 ## 0.1.1 (2026-11-30)
 
