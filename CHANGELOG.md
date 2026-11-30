@@ -5,6 +5,7 @@
 - State field mapping (`state:` in proof.yaml): per state source, pick, rename fields and values, wrap/unwrap lists, list-to-map and map-to-list, split one record into several (debit and credit legs), and decimal-to-minor-unit conversion with a stated rounding rule (exact, half-up, half-even, floor, ceil, truncate) and ISO 4217 currency exponents. Lets checks read apps with other field names without a shim.
 - State mapping `items:` maps each item of a nested list (for example a payment's `refunds`).
 - Fix: `fin.refund-within-capture` passed when refund or payment amounts were missing or not integers (an unmapped field read as NaN). It now fails with a pointer to `state:` mapping.
+- Fix: a `state:` mapping keyed with `{{vars}}` (e.g. `/payments/{{pid}}`) was never applied, because check params arrive already resolved. Keys are now resolved before matching.
 - Identities (`identities:` and `as:` on steps): named callers with their own headers, for multi-user and agent scenarios.
 - Exec steps (`exec:`): run a local command, such as an AI agent that drives the app, as a scenario step. Runs in the proof.yaml directory with `PROOF_BASE_URL` and `PROOF_RUN`; its JSON output can be saved to variables.
 - FinProof: `fin.no-cross-account-access` (critical).
