@@ -66,6 +66,20 @@ describe('applyMapping', () => {
   });
 });
 
+describe('nested items mapping', () => {
+  it('maps each item of a nested list', () => {
+    const body = [{ payment_id: 'pay_1', amount_received: 1000, currency: 'USD', refunds: [{ refund_id: 'r1', amount: 600, currency: 'USD' }] }];
+    const out = applyMapping(body, {
+      keep: false,
+      fields: { id: 'payment_id', amount_minor: 'amount_received', currency: 'currency', refunds: { from: 'refunds', items: { amount_minor: 'amount', currency: 'currency' } } },
+    });
+    expect(out).toEqual([{ id: 'pay_1', amount_minor: 1000, currency: 'USD', refunds: [{ amount_minor: 600, currency: 'USD' }] }]);
+  });
+  it('refuses when the nested value is not a list', () => {
+    expect(() => applyMapping([{ refunds: 'x' }], { fields: { refunds: { from: 'refunds', items: { amount_minor: 'amount' } } } })).toThrow(InsufficientEvidence);
+  });
+});
+
 describe('state mapping in proof.yaml', () => {
   const yaml = `
 version: 1

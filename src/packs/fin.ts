@@ -196,6 +196,15 @@ export const refundWithinCapture: CheckDef = {
     const problems: string[] = [];
     for (const p of obs as Payment[]) {
       const refunds = p.refunds ?? [];
+      if (!Number.isInteger(p.amount_minor)) {
+        problems.push(`${p.id}: amount_minor ${JSON.stringify(p.amount_minor)} is not an integer (map it under state:)`);
+        continue;
+      }
+      const bad = refunds.filter((r) => !Number.isInteger(r.amount_minor));
+      if (bad.length) {
+        problems.push(`${p.id}: ${bad.length} refund(s) without an integer amount_minor (map them with items: under state:)`);
+        continue;
+      }
       const total = refunds.reduce((s, r) => s + Number(r.amount_minor), 0);
       if (total > p.amount_minor) problems.push(`${p.id}: refunded ${total} > captured ${p.amount_minor}`);
       for (const r of refunds) if (r.currency && r.currency !== p.currency) problems.push(`${p.id}: refund in ${r.currency}, payment in ${p.currency}`);

@@ -23,6 +23,8 @@ export type FieldSpec =
         /** Default `exact`. */
         rounding?: Rounding;
       };
+      /** Map each item of a nested list, e.g. a payment's `refunds`. Unmapped item fields follow the mapping's `keep`. */
+      items?: Record<string, FieldSpec>;
     };
 
 /**
@@ -116,6 +118,11 @@ function mapRecord(rec: unknown, m: StateMapping): unknown {
     if (v === undefined) continue;
     if (s.values && (typeof v === 'string' || typeof v === 'number') && String(v) in s.values) v = s.values[String(v)];
     if (s.minor) v = toMinorUnits(v, exponentFor(rec, s.minor, m.exponents ?? {}), s.minor.rounding ?? 'exact');
+    if (s.items) {
+      if (!Array.isArray(v)) throw new InsufficientEvidence(`state mapping items: "${s.from ?? field}" is not a list`);
+      const inner: StateMapping = { fields: s.items, keep: m.keep, exponents: m.exponents };
+      v = v.map((item) => mapRecord(item, inner));
+    }
     out[field] = v;
   }
   return out;
