@@ -38,8 +38,15 @@ function findMapping(ctx: CheckContext, path: string, resolved: string) {
   const direct = state[path] ?? state[resolved] ?? state[bare];
   if (direct) return direct;
   const keys = Object.keys(state).filter((k) => k.includes('{{'));
+  const resolveKey = (key: string) => {
+    try {
+      return String(applyVars(key, ctx.vars));
+    } catch {
+      return undefined; // the key uses a variable this run has not set; it is not this path
+    }
+  };
   for (const target of [resolved, bare]) {
-    const k = keys.find((key) => String(applyVars(key, ctx.vars)) === target);
+    const k = keys.find((key) => resolveKey(key) === target);
     if (k) return state[k];
   }
   return undefined;

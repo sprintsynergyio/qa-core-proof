@@ -112,6 +112,11 @@ scenarios:
     expect(await fetchState(ctx, '/payments/pay_1', { pick: 'payments' })).toEqual([{ id: 'pay_1' }]);
     expect(await fetchState(ctx, '/payments/{{pid}}', { pick: 'payments' })).toEqual([{ id: 'pay_1' }]);
   });
+  it('skips mapping keys whose variables are not set in this run', async () => {
+    const state = { '/orders/{{orderId}}': { pick: 'x' }, '/payments/{{pid}}': { pick: '', wrap: true } };
+    const ctx = { target: fixed({ payment_id: 'pay_1' }), vars: { pid: 'pay_1' }, steps: [], params: {}, state };
+    expect(await fetchState(ctx, '/payments/pay_1')).toEqual([{ payment_id: 'pay_1' }]);
+  });
   it('rejects a bad rounding rule', () => {
     expect(() => parseConfig(yaml.replace('half-even', 'bankers'))).toThrow(/rounding/);
   });
