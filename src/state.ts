@@ -1,4 +1,4 @@
-import { applyMapping } from './mapping.js';
+import { applyMapping, prepareJoined } from './mapping.js';
 import type { CheckContext, HttpResponse, RequestSpec } from './types.js';
 import { InsufficientEvidence } from './types.js';
 import { applyVars, getPath } from './util.js';
@@ -65,7 +65,18 @@ export async function fetchState(ctx: CheckContext, path: string, opts: FetchSta
   const pick = mapping?.pick !== undefined ? mapping.pick : opts.pick;
   let value = pick ? getPath(res.body, pick) : res.body;
   if (value === undefined || value === null) throw new InsufficientEvidence(`GET ${resolved}: no data${pick ? ` at "${pick}"` : ''}`);
-  if (mapping) value = applyMapping(value, mapping);
+  if (mapping) {
+    const joined = [];
+    for (const j of mapping.join ?? []) {
+      const jp = applyVars(j.path, ctx.vars);
+      const jr = await ctx.target.request({ method: 'GET', path: jp, headers: opts.as ? identityHeaders(ctx, opts.as) : undefined });
+      if (jr.status < 200 || jr.status >= 300) throw new InsufficientEvidence(`state join: GET ${jp} returned HTTP ${jr.status}`);
+      const jv = j.pick ? getPath(jr.body, j.pick) : jr.body;
+      if (jv === undefined || jv === null) throw new InsufficientEvidence(`state join: GET ${jp}: no data${j.pick ? ` at "${j.pick}"` : ''}`);
+      joined.push(prepareJoined(jv, j));
+    }
+    value = applyMapping(value, mapping, joined);
+  }
   if (opts.expect === 'array' && !Array.isArray(value)) throw new InsufficientEvidence(`GET ${resolved}: expected a list${pick ? ` at "${pick}"` : ''}`);
   if (opts.expect === 'object' && (typeof value !== 'object' || Array.isArray(value))) throw new InsufficientEvidence(`GET ${resolved}: expected an object`);
   return value;

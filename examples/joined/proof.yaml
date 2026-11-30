@@ -1,0 +1,29 @@
+# Inventory assembled from two endpoints with a state join: no adapter endpoint needed.
+# GET /products -> [{ sku, initial, on_hand }]; GET /orders -> [{ id, status, lines: [{ sku, qty }] }]
+version: 1
+project: joined-example
+target:
+  baseUrl: http://localhost:4020
+packs: [shop]
+runs: 3
+state:
+  /products:
+    pick: products
+    keep: false
+    fields: { sku: sku, initial: initial, stock: on_hand }
+    join:
+      - path: /orders
+        unwind: lines                       # one record per order line; the order is $parent
+        fields: { sku: sku, qty: qty, status: $parent.status }
+        where: { status: [paid, shipped] }  # cancelled orders sold nothing
+        on: { sku: sku }                    # joined field: this record's field
+        as: sold
+        mode: sum
+        value: qty
+    toMap: { key: sku }
+scenarios:
+  - id: concurrent-orders
+    steps:
+      - { name: five orders at once, concurrent: 5, request: { method: POST, path: /orders, body: { lines: [{ sku: A, qty: 1 }] } }, expectStatus: [201, 409] }
+    checks:
+      - { id: shop.no-oversell, with: { inventoryPath: /products } }
