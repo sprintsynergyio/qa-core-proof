@@ -27,13 +27,32 @@ export async function requestAs(ctx: CheckContext, as: string | undefined, req: 
 }
 
 /**
+ * Find the `state:` mapping for a path. Keys match the path as written, the resolved path, or the
+ * resolved path without its query string; keys with {{vars}} are resolved first (check params
+ * arrive already resolved, so a key like `/payments/{{pid}}` must be resolved to match).
+ */
+function findMapping(ctx: CheckContext, path: string, resolved: string) {
+  const state = ctx.state;
+  if (!state) return undefined;
+  const bare = resolved.split('?')[0]!;
+  const direct = state[path] ?? state[resolved] ?? state[bare];
+  if (direct) return direct;
+  const keys = Object.keys(state).filter((k) => k.includes('{{'));
+  for (const target of [resolved, bare]) {
+    const k = keys.find((key) => String(applyVars(key, ctx.vars)) === target);
+    if (k) return state[k];
+  }
+  return undefined;
+}
+
+/**
  * Read real end state for a check's observe(): GET `path` ({{vars}} allowed) and return
  * the body (or a picked part), after any `state:` field mapping for that path. Missing or
  * unexpected data throws InsufficientEvidence, so the check is REFUSED instead of guessed.
  */
 export async function fetchState(ctx: CheckContext, path: string, opts: FetchStateOptions = {}): Promise<unknown> {
   const resolved = applyVars(path, ctx.vars);
-  const mapping = ctx.state?.[path] ?? ctx.state?.[resolved] ?? ctx.state?.[resolved.split('?')[0]!];
+  const mapping = findMapping(ctx, path, resolved);
   const res = await ctx.target.request({ method: 'GET', path: resolved, headers: opts.as ? identityHeaders(ctx, opts.as) : undefined });
   if (res.status < 200 || res.status >= 300) throw new InsufficientEvidence(`GET ${resolved} returned HTTP ${res.status}`);
   const pick = mapping?.pick !== undefined ? mapping.pick : opts.pick;

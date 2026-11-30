@@ -103,6 +103,12 @@ scenarios:
     const obs = await fetchState({ target: fixed(body), vars: {}, steps: [], params: {}, state: config.state }, '/v1/ledger', { pick: 'entries', expect: 'array' });
     expect(obs).toMatchObject([{ txId: 't', direction: 'debit', amount_minor: 110 }, { direction: 'credit', amount_minor: 110 }]);
   });
+  it('matches a mapping key with {{vars}} when the check passes an already-resolved path', async () => {
+    const state = { '/payments/{{pid}}': { pick: '', wrap: true, keep: false, fields: { id: 'payment_id' } } };
+    const ctx = { target: fixed({ payment_id: 'pay_1' }), vars: { pid: 'pay_1' }, steps: [], params: {}, state };
+    expect(await fetchState(ctx, '/payments/pay_1', { pick: 'payments' })).toEqual([{ id: 'pay_1' }]);
+    expect(await fetchState(ctx, '/payments/{{pid}}', { pick: 'payments' })).toEqual([{ id: 'pay_1' }]);
+  });
   it('rejects a bad rounding rule', () => {
     expect(() => parseConfig(yaml.replace('half-even', 'bankers'))).toThrow(/rounding/);
   });
