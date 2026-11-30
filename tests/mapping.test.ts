@@ -75,6 +75,9 @@ describe('nested items mapping', () => {
     });
     expect(out).toEqual([{ id: 'pay_1', amount_minor: 1000, currency: 'USD', refunds: [{ amount_minor: 600, currency: 'USD' }] }]);
   });
+  it('treats a null nested list as empty', () => {
+    expect(applyMapping([{ refunds: null }], { keep: false, fields: { refunds: { from: 'refunds', items: { amount_minor: 'amount' } } } })).toEqual([{ refunds: [] }]);
+  });
   it('refuses when the nested value is not a list', () => {
     expect(() => applyMapping([{ refunds: 'x' }], { fields: { refunds: { from: 'refunds', items: { amount_minor: 'amount' } } } })).toThrow(InsufficientEvidence);
   });
