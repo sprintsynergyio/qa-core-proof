@@ -56,6 +56,11 @@ describe('fin.refund-within-capture', () => {
     expect(refundWithinCapture.assert(over, {}).message).toContain('refunded 3000 > captured 1999');
     allKilled(refundWithinCapture, pays);
   });
+  it('fails when amounts are not mapped to integer minor units, instead of passing silently', () => {
+    const unmapped = [{ id: 'p1', amount_minor: 1999, currency: 'USD', refunds: [{ amount: 1500, currency: 'USD' }] }];
+    expect(refundWithinCapture.assert(unmapped as never, {}).message).toContain('without an integer amount_minor');
+    expect(refundWithinCapture.assert([{ id: 'p2', amount: 10, currency: 'USD' }] as never, {}).ok).toBe(false);
+  });
 });
 
 describe('fin.no-card-data-exposed', () => {

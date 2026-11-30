@@ -66,6 +66,23 @@ describe('applyMapping', () => {
   });
 });
 
+describe('nested items mapping', () => {
+  it('maps each item of a nested list', () => {
+    const body = [{ payment_id: 'pay_1', amount_received: 1000, currency: 'USD', refunds: [{ refund_id: 'r1', amount: 600, currency: 'USD' }] }];
+    const out = applyMapping(body, {
+      keep: false,
+      fields: { id: 'payment_id', amount_minor: 'amount_received', currency: 'currency', refunds: { from: 'refunds', items: { amount_minor: 'amount', currency: 'currency' } } },
+    });
+    expect(out).toEqual([{ id: 'pay_1', amount_minor: 1000, currency: 'USD', refunds: [{ amount_minor: 600, currency: 'USD' }] }]);
+  });
+  it('treats a null nested list as empty', () => {
+    expect(applyMapping([{ refunds: null }], { keep: false, fields: { refunds: { from: 'refunds', items: { amount_minor: 'amount' } } } })).toEqual([{ refunds: [] }]);
+  });
+  it('refuses when the nested value is not a list', () => {
+    expect(() => applyMapping([{ refunds: 'x' }], { fields: { refunds: { from: 'refunds', items: { amount_minor: 'amount' } } } })).toThrow(InsufficientEvidence);
+  });
+});
+
 describe('state mapping in proof.yaml', () => {
   const yaml = `
 version: 1
@@ -88,6 +105,17 @@ scenarios:
     const body = { data: [{ tx: 't', side: 'D', account: 'a', amount: '1.10' }, { tx: 't', side: 'C', account: 'b', amount: 1.1 }] };
     const obs = await fetchState({ target: fixed(body), vars: {}, steps: [], params: {}, state: config.state }, '/v1/ledger', { pick: 'entries', expect: 'array' });
     expect(obs).toMatchObject([{ txId: 't', direction: 'debit', amount_minor: 110 }, { direction: 'credit', amount_minor: 110 }]);
+  });
+  it('matches a mapping key with {{vars}} when the check passes an already-resolved path', async () => {
+    const state = { '/payments/{{pid}}': { pick: '', wrap: true, keep: false, fields: { id: 'payment_id' } } };
+    const ctx = { target: fixed({ payment_id: 'pay_1' }), vars: { pid: 'pay_1' }, steps: [], params: {}, state };
+    expect(await fetchState(ctx, '/payments/pay_1', { pick: 'payments' })).toEqual([{ id: 'pay_1' }]);
+    expect(await fetchState(ctx, '/payments/{{pid}}', { pick: 'payments' })).toEqual([{ id: 'pay_1' }]);
+  });
+  it('skips mapping keys whose variables are not set in this run', async () => {
+    const state = { '/orders/{{orderId}}': { pick: 'x' }, '/payments/{{pid}}': { pick: '', wrap: true } };
+    const ctx = { target: fixed({ payment_id: 'pay_1' }), vars: { pid: 'pay_1' }, steps: [], params: {}, state };
+    expect(await fetchState(ctx, '/payments/pay_1')).toEqual([{ payment_id: 'pay_1' }]);
   });
   it('rejects a bad rounding rule', () => {
     expect(() => parseConfig(yaml.replace('half-even', 'bankers'))).toThrow(/rounding/);

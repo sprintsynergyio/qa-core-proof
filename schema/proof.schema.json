@@ -301,6 +301,12 @@
                   "$ref": "#/$defs/rounding"
                 }
               }
+            },
+            "items": {
+              "type": "object",
+              "additionalProperties": {
+                "$ref": "#/$defs/fieldSpec"
+              }
             }
           }
         }
