@@ -1,2 +1,2 @@
 export const TOOL_NAME = 'qa-core-proof';
-export const TOOL_VERSION = '0.2.0';
+export const TOOL_VERSION = '0.3.0';

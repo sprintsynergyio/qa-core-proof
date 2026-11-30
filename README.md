@@ -2,7 +2,7 @@
 
 **Prove your fintech or shop app did not break money or checkout.** QA-Core Proof runs business scenarios against your app N times, reads the real end state, judges it with deterministic checks, and proves every check can fail. The result is PASS, FAIL or REFUSED, with a hashed evidence pack.
 
-> v0.2.0. Built by SprintSynergy, an AI-based QA automation company: AI testing agents plus our QA team.
+> v0.3.0. Built by SprintSynergy, an AI-based QA automation company: AI testing agents plus our QA team.
 
 ## Quick start
 ```bash
@@ -11,7 +11,12 @@ npm ci && npm run build
 node examples/smoke/server.mjs &                       # tiny demo bank on :4099
 node dist/cli.js run --config examples/smoke/proof.yaml
 ```
-Full demo apps with planted bugs (fin-demo, shop-demo) are in [sprintsynergyio/qa-proof-demos](https://github.com/sprintsynergyio/qa-proof-demos). Examples: `examples/fin/proof.yaml`, `examples/shop/proof.yaml`.
+Or run the published package without cloning (Node 22.6+):
+```bash
+npx qa-core-proof@0.3.0 validate --config proof.yaml
+npx qa-core-proof@0.3.0 run --config proof.yaml
+```
+Full demo apps with planted bugs (fin-demo, shop-demo, and care-demo, which is experimental) are in [sprintsynergyio/qa-proof-demos](https://github.com/sprintsynergyio/qa-proof-demos). Examples: `examples/fin/proof.yaml`, `examples/shop/proof.yaml`.
 
 ## CLI
 ```
@@ -43,7 +48,7 @@ See [SPEC.md](SPEC.md) for the proof.yaml schema, verdict rules, evidence format
 ```yaml
 - uses: actions/checkout@v4
 - run: npm start &            # start your app (or point proof.yaml at a test environment)
-- uses: sprintsynergyio/qa-core-proof@v0.2.0
+- uses: sprintsynergyio/qa-core-proof@v0.3.0
   with:
     config: proof.yaml        # default
     pack: fin                 # optional
