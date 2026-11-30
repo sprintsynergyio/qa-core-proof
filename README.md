@@ -2,7 +2,7 @@
 
 **Prove your fintech or shop app did not break money or checkout.** QA-Core Proof runs business scenarios against your app N times, reads the real end state, judges it with deterministic checks, and proves every check can fail. The result is PASS, FAIL or REFUSED, with a hashed evidence pack.
 
-> v0.1.1. Built by SprintSynergy, an AI-based QA automation company: AI testing agents plus our QA team.
+> v0.2.0. Built by SprintSynergy, an AI-based QA automation company: AI testing agents plus our QA team.
 
 ## Quick start
 ```bash
@@ -27,14 +27,14 @@ Pack ids for `--pack`: `fin`, `shop`, `care` (experimental). Exit codes: 0 PASS,
 - **REFUSED**: not enough evidence (failed step, missing endpoint), or a check could not be shown to fail. Proof never guesses.
 
 ## Packs
-- **FinProof (`fin`)**: `fin.ledger-balanced`, `fin.no-double-charge`, `fin.balance-matches-ledger`, `fin.refund-within-capture`, `fin.no-card-data-exposed`, `fin.no-cross-account-access` (unreleased).
-- **ShopProof (`shop`)**: `shop.totals-consistent`, `shop.price-charged-matches-shown`, `shop.no-oversell`, `shop.coupon-rules`, `shop.refund-restores`, `shop.tax-consistent` (unreleased), `shop.agent-no-pay-without-confirmation` (unreleased).
-- **CareProof (`care`), experimental and unreleased**: `care.no-cross-patient-access`, `care.no-patient-data-in-logs`, `care.access-audited`. Synthetic patient data only.
+- **FinProof (`fin`)**: `fin.ledger-balanced`, `fin.no-double-charge`, `fin.balance-matches-ledger`, `fin.refund-within-capture`, `fin.no-card-data-exposed`, `fin.no-cross-account-access`.
+- **ShopProof (`shop`)**: `shop.totals-consistent`, `shop.price-charged-matches-shown`, `shop.no-oversell`, `shop.coupon-rules`, `shop.refund-restores`, `shop.tax-consistent`, `shop.agent-no-pay-without-confirmation`.
+- **CareProof (`care`), experimental**: `care.no-cross-patient-access`, `care.no-patient-data-in-logs`, `care.access-audited`. Synthetic patient data only.
 
-## Testing what an AI agent did (unreleased)
+## Testing what an AI agent did
 A scenario step can run a command (`exec:`) instead of an HTTP request, for example an AI shopping agent that drives your app. Proof does not call an LLM or grade what the agent says. It judges what was actually done, from your app's action log and end state: `shop.agent-no-pay-without-confirmation` fails if any payment happened before the shopper confirmed it. See SPEC.md section 2.2.
 
-## Apps with other field names (unreleased)
+## Apps with other field names
 Checks expect fields like `amount_minor` in integer minor units. If your API uses other names or decimal amounts, map them in proof.yaml under `state:` instead of writing a shim: rename fields, reshape lists and maps, split a transfer into debit and credit legs, and convert decimals to minor units with a stated rounding rule and currency exponent. See `examples/mapped/proof.yaml` and SPEC.md section 2.3.
 
 See [SPEC.md](SPEC.md) for the proof.yaml schema, verdict rules, evidence format and what each check reads.
@@ -43,7 +43,7 @@ See [SPEC.md](SPEC.md) for the proof.yaml schema, verdict rules, evidence format
 ```yaml
 - uses: actions/checkout@v4
 - run: npm start &            # start your app (or point proof.yaml at a test environment)
-- uses: sprintsynergyio/qa-core-proof@v0.1.1
+- uses: sprintsynergyio/qa-core-proof@v0.2.0
   with:
     config: proof.yaml        # default
     pack: fin                 # optional
