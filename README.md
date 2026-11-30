@@ -17,9 +17,9 @@ Full demo apps with planted bugs (fin-demo, shop-demo) are in [sprintsynergyio/q
 ```
 qa-core-proof run [--config proof.yaml] [--pack fin] [--only scenarioId] [--runs N] [--out dir] [--no-faults] [--allow-refused]
 qa-core-proof validate [--config proof.yaml]
-qa-core-proof list-checks
+qa-core-proof list-checks [--pack fin]
 ```
-Exit codes: 0 PASS, 1 FAIL, 2 REFUSED (0 with `--allow-refused`), 3 config or usage error. Requires Node 22.6+.
+Pack ids for `--pack`: `fin`, `shop`, `care` (experimental). Exit codes: 0 PASS, 1 FAIL, 2 REFUSED (0 with `--allow-refused`), 3 config or usage error. Requires Node 22.6+.
 
 ## Verdicts
 - **PASS**: every run passed and every injected fault was detected.
