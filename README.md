@@ -4,6 +4,10 @@
 
 > v0.3.0. Built by SprintSynergy, an AI-based QA automation company: AI testing agents plus our QA team.
 
+[![Follow on X](https://img.shields.io/badge/X-@sprintsynergyhq-000000)](https://x.com/sprintsynergyhq)
+
+Daily notes on Playwright testing and AI-written test suites: [@sprintsynergyhq](https://x.com/sprintsynergyhq)
+
 ## Quick start
 ```bash
 git clone https://github.com/sprintsynergyio/qa-core-proof && cd qa-core-proof
