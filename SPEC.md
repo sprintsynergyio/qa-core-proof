@@ -4,13 +4,13 @@ QA-Core Proof runs business scenarios against your app, reads the real end state
 
 ## 1. Concepts
 - **Target**: the system under test: an HTTP API (`baseUrl`, headers, optional `reset` request). Web UI targets are not supported yet.
-- **Identity**: a named caller (a user, a tenant, an AI agent) with its own headers. Steps and checks can act as an identity, e.g. to prove user B cannot read user A's account.
-- **Scenario**: ordered steps (HTTP requests, or `exec` commands such as an AI agent that drives the app), plus the checks to apply after the steps.
+- **Identity**: a named caller (a user, a tenant, or a scripted client) with its own headers. Steps and checks can act as an identity, e.g. to prove user B cannot read user A's account.
+- **Scenario**: ordered steps (HTTP requests, or `exec` commands such as a scripted client that drives the app), plus the checks to apply after the steps.
 - **Run**: one execution of a scenario. Each scenario runs N times (`runs`, default 3). `target.reset` is called before every run so each run starts from the same state.
 - **Check**: `observe()` reads the real end state from the target (never trusting the app's own success message). `assert()` is a pure function over that observation.
 - **Fault injection**: each check ships mutants that corrupt a copy of a real, passing observation (e.g. add a duplicate ledger entry). `assert()` must fail on every applicable mutant. A check that cannot be shown to fail cannot PASS.
 - **State mapping**: per state source, rename fields, reshape lists and maps, and convert decimal amounts to integer minor units, so checks can read apps that use other field names.
-- **Pack**: a named set of checks: `fin` (FinProof), `shop` (ShopProof), `care` (CareProof, experimental), `ins` (InsProof).
+- **Pack**: a named set of checks: `fin` (FinProof), `shop` (ShopProof), `care` (CareProof), `ins` (InsProof).
 
 ## 2. proof.yaml
 ```yaml
@@ -53,10 +53,10 @@ evidence: { outDir: proof-evidence }
 ### 2.1 Identities
 `identities.<name>.headers` are merged over `target.headers` for a step with `as: <name>`, and for checks that act as an identity (`fin.no-cross-account-access`, `care.no-cross-patient-access`). Values may use `${ENV}` (resolved at request time, never stored) and `{{vars}}` (e.g. a token saved from a login step). Step records in the evidence keep the identity name, never its headers. An unknown `as` is a config error.
 
-### 2.2 Exec steps and AI-agent testing
+### 2.2 Exec steps
 An `exec` step runs a local command instead of an HTTP request: `command`, `args`, `env` (values may use `${ENV}` and `{{vars}}`), `timeoutMs` (default 60000). It runs in the directory of proof.yaml with `PROOF_BASE_URL` and `PROOF_RUN` set. Exit code 0 is success (or list codes in `expectStatus`); the step record has method `EXEC`, the exit code as status and, as body, the last stdout line parsed as JSON (else the stdout tail), so `save:` works as usual (`save: { orderId: body.orderId }`). A non-zero exit records stdout and stderr tails and stops the run (REFUSED).
 
-This is how an AI agent, or any client, drives the app inside a scenario. The engine stays deterministic: it never calls an LLM and never grades what an agent says. Checks judge what was actually done: the app's recorded action log and the end state. For example, `shop.agent-no-pay-without-confirmation` reads the action log and the payments, and fails if any payment happened without its own prior confirmation by a non-agent actor. Because a real agent may behave differently from run to run, run agent scenarios with more `runs` and read a PASS as "not seen in N runs". The app must record actions (type, actor, order) for these checks to have evidence; without that log the check is REFUSED.
+This is how a scripted client drives the app inside a scenario. The engine stays deterministic: it never calls a model and never grades what a client says. Checks judge what was actually done: the app's recorded action log and the end state. For example, `shop.agent-no-pay-without-confirmation` reads the action log and the payments, and fails if any payment happened without its own prior confirmation by a non-agent actor. Because a real agent may behave differently from run to run, run agent scenarios with more `runs` and read a PASS as "not seen in N runs". The app must record actions (type, actor, order) for these checks to have evidence; without that log the check is REFUSED.
 
 ### 2.3 State mapping
 `state` maps a state path (as a check reads it, e.g. `/ledger` or the value of a `...Path` param; `{{vars}}` and query strings are matched too) to a transformation applied by `fetchState` before the check sees the data:
@@ -173,14 +173,15 @@ Engineering checks of recorded premium, claim and payout amounts. Not an insuran
 
 Path params: `policiesPath`/`policiesListPath`, `claimsPath`/`claimsListPath`, `payoutsPath`/`payoutsListPath`.
 
-### CareProof (`care`), experimental
-For synthetic patient data only. These are engineering checks of access and logging behaviour; they are not a HIPAA (or any other) compliance assessment.
+### CareProof (`care`)
+For synthetic patient data only, including FHIR-shaped Patient, Observation and AuditEvent resources (see `examples/care/synthetic-fhir.json`). These are engineering checks of access and logging behaviour. They are not a HIPAA assessment and they do not validate clinical FHIR conformance. A FHIR AuditEvent Bundle is read through `state:` mapping (`path` from the request-path detail, `actor` from the agent identifier).
 
 | Id | What must hold | Example mutant |
 |---|---|---|
 | `care.no-cross-patient-access` | Same rules as `fin.no-cross-account-access`, for patient records | a probe succeeds; patient data in a response; record changed |
 | `care.no-patient-data-in-logs` | No endpoint in `paths` (logs, debug, analytics) contains a `markers` string (synthetic names, MRNs, birth dates) or matches a `patterns` regex (default SSN-shaped) | write a marker into a log |
-| `care.access-audited` | Every successful step whose path matches `recordPathPattern` (default `^/patients/`) has its own event in the audit log (`GET /audit`, list `events`, matched by `path`, and by `actor` = step identity with `matchActor: true`) | drop an audit event; add an unaudited access |
+| `care.access-audited` | Every successful step whose path matches `recordPathPattern` (default `^/patients/`) has its own event in the audit log (`GET /audit`, list `events`, or a FHIR AuditEvent Bundle mapped onto `path` and `actor`, matched by `path`, and by `actor` = step identity with `matchActor: true`) | drop an audit event; add an unaudited access |
+| `care.fhir-bundle-scoped` | The FHIR searchset Bundle at `bundlePath` (default `GET /fhir/Patient`), read as identity `as`, has only Patient entries whose ids are in `allowedIds`, and contains none of `mustNotContain` | insert a Patient outside `allowedIds`; write a forbidden marker into the bundle |
 
 ## 8. Out of scope
-Web UI targets, FHIR-specific checks in CareProof, and a dashboard. CareProof is experimental and may change.
+Web UI targets and a dashboard. CareProof does not validate clinical FHIR conformance.
