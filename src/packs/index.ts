@@ -1,9 +1,10 @@
 import type { Pack } from '../types.js';
 import { carePack } from './care.js';
 import { finPack } from './fin.js';
+import { insPack } from './ins.js';
 import { shopPack } from './shop.js';
 
-export const BUILTIN_PACKS: Pack[] = [finPack, shopPack, carePack];
+export const BUILTIN_PACKS: Pack[] = [finPack, shopPack, carePack, insPack];
 
 export function resolvePacks(ids: string[], extra: Pack[] = []): Pack[] {
   const all = [...BUILTIN_PACKS, ...extra];
