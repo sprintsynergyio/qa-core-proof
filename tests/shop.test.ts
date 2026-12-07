@@ -157,7 +157,7 @@ describe('ShopProof', () => {
   });
 });
 
-type ShopBug = 'none' | 'double-period' | 'partial-remainder';
+type ShopBug = 'none' | 'double-period' | 'proration-trunc' | 'partial-remainder';
 /** End state of the subscription and partial-refund scenarios, with one planted bug at a time. */
 class ShopEndState implements Target {
   constructor(private readonly bug: ShopBug) {}
@@ -166,12 +166,14 @@ class ShopEndState implements Target {
     if (req.path === '/subscriptions') {
       const full = (period: string) => ({ period, amount_minor: 999, currency: 'USD' });
       const renewed = this.bug === 'double-period' ? [full('2026-12'), full('2026-12')] : [full('2026-12'), full('2027-01')];
+      // 999 × 15/30 is 499.5; half-up is 500. proration-trunc drops the remainder.
+      const proratedAmount = this.bug === 'proration-trunc' ? 499 : 500;
       return {
         status: 200,
         body: {
           subscriptions: [
             { id: 'sub_1', status: 'active', currency: 'USD', price_minor: 999, invoices: renewed },
-            { id: 'sub_p', status: 'active', currency: 'USD', price_minor: 999, invoices: [{ period: '2026-12', amount_minor: 500, currency: 'USD', prorated: true, prorate_numerator: 15, prorate_denominator: 30, rounding: 'half-up' }] },
+            { id: 'sub_p', status: 'active', currency: 'USD', price_minor: 999, invoices: [{ period: '2026-12', amount_minor: proratedAmount, currency: 'USD', prorated: true, prorate_numerator: 15, prorate_denominator: 30, rounding: 'half-up' }] },
             { id: 'sub_c', status: 'cancelled', currency: 'USD', price_minor: 999, cancel_period: '2026-12', invoices: [full('2026-12')] },
           ],
         },
@@ -213,6 +215,7 @@ describe('ShopProof planted bugs', () => {
   it('PASS when billing and the partial refund are consistent, and each planted bug fails only its check', async () => {
     expect(await verdicts('none')).toEqual({ 'shop.subscription-consistent': 'PASS', 'shop.partial-refund': 'PASS' });
     expect(await verdicts('double-period')).toEqual({ 'shop.subscription-consistent': 'FAIL', 'shop.partial-refund': 'PASS' });
+    expect(await verdicts('proration-trunc')).toEqual({ 'shop.subscription-consistent': 'FAIL', 'shop.partial-refund': 'PASS' });
     expect(await verdicts('partial-remainder')).toEqual({ 'shop.subscription-consistent': 'PASS', 'shop.partial-refund': 'FAIL' });
   });
 });
