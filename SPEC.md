@@ -1,4 +1,4 @@
-# QA-Core Proof: specification (v0.3)
+# QA-Core Proof: specification (v0.4)
 
 QA-Core Proof runs business scenarios against your app, reads the real end state, and judges it with deterministic checks from industry packs. Every PASS has been shown to be able to fail. No tool proves software is bug free; Proof catches costly, industry-specific bugs (money, checkout, access to records) before release, with evidence.
 

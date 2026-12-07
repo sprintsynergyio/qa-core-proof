@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.0 (2026-12-07)
+
+- ShopProof: `shop.subscription-consistent` (one bill per period, at the plan price or a stated proration, and no bill after cancel) and `shop.partial-refund` (returned goods and the recorded remainder).
+- FinProof: `fin.fx-rounding` (integer rate, ISO 4217 exponents, stated rounding) and `fin.chargeback-consistent` (unique dispute ids, open and lost within the capture, a won dispute not still outstanding).
+- InsProof (`--pack ins`): `ins.premium-consistent`, `ins.claim-consistent`, `ins.payout-matches-claim`. Recorded amounts only. Not an insurance regulatory assessment.
+- CareProof is no longer experimental. `care.fhir-bundle-scoped` checks that a FHIR Patient search stays inside the caller's records. `care.access-audited` can read a FHIR AuditEvent Bundle through `state:` mapping. Synthetic patients only. Not a HIPAA assessment and not a clinical FHIR conformance check.
+- Docs: quick start, what each check proves, a worked scenario per pack, and the 2026-12-07 demo gate (4 clean PASS runs, 25 of 25 planted bugs caught by the expected check).
+- Tests for a failed reset, CLI `--runs`, unknown `--pack`, `--allow-refused`, `--no-faults`, fault-injection errors and redaction.
+
+Not a compliance assessment (PCI DSS, HIPAA, DORA, the EU AI Act or similar). A PASS means the checked problems were not seen in N runs.
+
 ## 0.3.0 (2026-11-30)
 
 - State joins (`join:` in a `state:` mapping): combine data from several GETs (for example products plus order lines, or orders plus payments) without an adapter endpoint. Modes `many`, `one`, `sum` and `count`, with `unwind`, `where` and composite keys. Ambiguous or incomplete joins make the check REFUSED.

@@ -2,7 +2,7 @@
 
 **Prove a money, checkout, premium or record-access flow did not break.** QA-Core Proof runs the scenarios you write, N times, reads the real end state, and judges it with deterministic checks. Every check ships faults that must be detected, so a PASS has been shown able to fail. The result is PASS, FAIL or REFUSED, with a hashed evidence pack.
 
-> v0.3.0. Built by SprintSynergy. Rules-based checks: PASS, FAIL or REFUSED.
+> v0.4.0. Built by SprintSynergy. Rules-based checks: PASS, FAIL or REFUSED.
 
 [![SprintSynergy](https://img.shields.io/badge/GitHub-sprintsynergyio-000000)](https://github.com/sprintsynergyio)
 
@@ -24,8 +24,8 @@ The smoke app is a ledger with one transfer. Clean, the run is PASS. `BUGS=missi
 Published package, without cloning:
 
 ```bash
-npx qa-core-proof@0.3.0 validate --config proof.yaml
-npx qa-core-proof@0.3.0 run --config proof.yaml
+npx qa-core-proof@0.4.0 validate --config proof.yaml
+npx qa-core-proof@0.4.0 run --config proof.yaml
 ```
 
 Full demo apps with planted bugs are in [sprintsynergyio/qa-proof-demos](https://github.com/sprintsynergyio/qa-proof-demos): fin-demo (:4010), shop-demo (:4020), care-demo (:4030, FHIR-shaped synthetic patients), ins-demo (:4040). Matching configs: `examples/fin/proof.yaml`, `examples/shop/proof.yaml`, `examples/care/proof.yaml`, `examples/ins/proof.yaml`.
@@ -273,7 +273,7 @@ Checks expect fields like `amount_minor` in integer minor units. If your API use
 ```yaml
 - uses: actions/checkout@v4
 - run: npm start &            # start your app (or point proof.yaml at a test environment)
-- uses: sprintsynergyio/qa-core-proof@v0.3.0
+- uses: sprintsynergyio/qa-core-proof@v0.4.0
   with:
     config: proof.yaml        # default
     pack: fin                 # optional: fin, shop, care or ins

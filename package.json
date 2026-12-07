@@ -1,7 +1,7 @@
 {
   "name": "qa-core-proof",
-  "version": "0.3.0",
-  "description": "Prove your fintech or ecommerce app did not break money or checkout: run scenarios N times, check the real end state, and prove every check can fail. Deterministic: PASS, FAIL or REFUSED, with a hashed evidence pack.",
+  "version": "0.4.0",
+  "description": "Prove a money, checkout, premium or record-access flow did not break: run scenarios N times, check the real end state, and prove every check can fail. Deterministic: PASS, FAIL or REFUSED, with a hashed evidence pack.",
   "type": "module",
   "license": "MIT",
   "author": "SprintSynergy <usman@sprintsynergy.com>",
@@ -53,6 +53,7 @@
     "fintech",
     "ecommerce",
     "payments",
+    "insurance",
     "checkout",
     "ledger",
     "fault-injection",
