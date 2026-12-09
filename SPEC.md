@@ -10,7 +10,7 @@ QA-Core Proof runs business scenarios against your app, reads the real end state
 - **Check**: `observe()` reads the real end state from the target (never trusting the app's own success message). `assert()` is a pure function over that observation.
 - **Fault injection**: each check ships mutants that corrupt a copy of a real, passing observation (e.g. add a duplicate ledger entry). `assert()` must fail on every applicable mutant. A check that cannot be shown to fail cannot PASS.
 - **State mapping**: per state source, rename fields, reshape lists and maps, and convert decimal amounts to integer minor units, so checks can read apps that use other field names.
-- **Pack**: a named set of checks: `fin` (FinProof), `shop` (ShopProof), `care` (CareProof, experimental).
+- **Pack**: a named set of checks: `fin` (FinProof), `shop` (ShopProof), `care` (CareProof, experimental), `ins` (InsProof).
 
 ## 2. proof.yaml
 ```yaml
@@ -161,6 +161,17 @@ Each check reads state through a configurable endpoint (`with:` params) and ship
 | `shop.partial-refund` | For each `partially_refunded` order, refunds are integers, `0 < refunded < charged`, `remaining_minor = charged - refunded`, and refunded equals the sum of `qty_returned × unit_price_minor`. Full cancellation stays on `shop.refund-restores` (reads orders and payments) | remainder + 1; refund above the charge; refund equal to the charge; fractional remainder |
 
 Path params: `ordersPath`/`ordersListPath`, `cartsPath`/`cartsListPath`, `paymentsPath`/`paymentsListPath`, `inventoryPath`/`inventoryMapPath`, `couponsPath`/`couponsMapPath`, `subscriptionsPath`/`subscriptionsListPath`.
+
+### InsProof (`ins`)
+Engineering checks of recorded premium, claim and payout amounts. Not an insurance regulatory assessment.
+
+| Id | What must hold | Example mutant |
+|---|---|---|
+| `ins.premium-consistent` | For each policy, amounts are non-negative integers; `premium_minor` = sum of coverage premiums − `discount_minor` + `fee_minor` + `tax_minor`; installments sum to that premium (reads `GET /policies`) | premium + 1; discount dropped; last installment − 1; fractional premium |
+| `ins.claim-consistent` | Amounts are non-negative integers. An approved claim's `approved_minor` = min(`limit_minor`, max(0, `incurred_minor` − `deductible_minor`)). A denied or open claim approves 0 (reads `GET /claims`) | approved + 1; deductible subtracted twice; a denied claim approved 1; approved above the limit |
+| `ins.payout-matches-claim` | Payout amounts are non-negative integers in the claim currency, and the payouts for each claim sum to `approved_minor`. A payout needs a known claim (reads claims and `GET /payouts`) | a second payout; payout − 1; a payment on a denied claim; a fractional payout |
+
+Path params: `policiesPath`/`policiesListPath`, `claimsPath`/`claimsListPath`, `payoutsPath`/`payoutsListPath`.
 
 ### CareProof (`care`), experimental
 For synthetic patient data only. These are engineering checks of access and logging behaviour; they are not a HIPAA (or any other) compliance assessment.

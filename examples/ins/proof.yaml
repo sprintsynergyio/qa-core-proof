@@ -1,0 +1,40 @@
+# InsProof example. Runs against ins-demo (sprintsynergyio/qa-proof-demos), port 4040.
+# These checks compare recorded premium, claim and payout amounts. They are not an insurance regulatory assessment.
+version: 1
+project: ins-demo
+target:
+  baseUrl: http://localhost:4040
+  reset: { method: POST, path: /__reset }
+packs: [ins]
+runs: 3
+faults: true
+scenarios:
+  - id: policy-claim-payout
+    description: A policy with two coverages, a discount, a fee and tax is billed in three installments. One claim is approved (incurred minus deductible, within the limit) and paid once. A second claim is below the deductible and is not paid.
+    steps:
+      - name: bind policy
+        request:
+          method: POST
+          path: /policies
+          body:
+            currency: USD
+            coverages:
+              - { code: hull, premium_minor: 12000 }
+              - { code: liability, premium_minor: 8000 }
+            discount_minor: 2000
+            fee_minor: 500
+            tax_bps: 1000
+            deductible_minor: 2500
+            limit_minor: 50000
+            installments: 3
+        save: { policyId: body.id }
+      - name: approved claim
+        request: { method: POST, path: "/policies/{{policyId}}/claims", body: { incurred_minor: 20000 } }
+        save: { claimId: body.id }
+      - name: below deductible
+        request: { method: POST, path: "/policies/{{policyId}}/claims", body: { incurred_minor: 1000 } }
+      - name: pay the approved claim
+        request: { method: POST, path: "/claims/{{claimId}}/payout" }
+    checks: [ins.premium-consistent, ins.claim-consistent, ins.payout-matches-claim]
+evidence:
+  outDir: proof-evidence

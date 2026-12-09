@@ -7,7 +7,7 @@ inputs:
     description: Path to proof.yaml
     default: proof.yaml
   pack:
-    description: Only run checks from this pack (fin, shop or care). Empty runs all packs in the config.
+    description: Only run checks from this pack (fin, shop, care or ins). Empty runs all packs in the config.
     default: ''
   runs:
     description: Override runs per scenario (1-50). Empty uses the config.
