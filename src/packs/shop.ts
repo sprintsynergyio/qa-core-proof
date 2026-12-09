@@ -3,16 +3,26 @@ import { roundRatio, type Rounding } from '../mapping.js';
 import type { CheckContext, CheckDef, Pack } from '../types.js';
 import { InsufficientEvidence } from '../types.js';
 
+interface OrderLine {
+  sku: string;
+  qty: number;
+  unit_price_minor: number;
+  discount_minor?: number;
+  tax_minor?: number;
+  qty_returned?: number;
+}
 interface Order {
   id: string;
   cart_id?: string;
   status?: string;
-  items: { sku: string; qty: number; unit_price_minor: number; discount_minor?: number; tax_minor?: number }[];
+  items: OrderLine[];
   subtotal_minor: number;
   discount_minor: number;
   tax_minor: number;
   shipping_minor: number;
   total_minor: number;
+  /** Charge minus refunds, recorded by the app. Required for partial refunds. */
+  remaining_minor?: number;
 }
 interface Cart {
   id: string;
@@ -454,9 +464,239 @@ export const agentNoPayWithoutConfirmation: CheckDef = {
   ],
 };
 
-/** ShopProof (`shop`): 5 checks for cart, checkout, stock and refunds. */
+const ROUNDINGS = new Set<Rounding>(['exact', 'half-up', 'half-even', 'floor', 'ceil', 'truncate']);
+
+interface SubscriptionInvoice {
+  period: string;
+  amount_minor: number;
+  currency?: string;
+  prorated?: boolean;
+  prorate_numerator?: number;
+  prorate_denominator?: number;
+  rounding?: string;
+}
+interface Subscription {
+  id: string;
+  status?: string;
+  currency?: string;
+  price_minor: number;
+  cancel_period?: string;
+  invoices?: SubscriptionInvoice[];
+}
+
+/**
+ * shop.subscription-consistent: each period is billed once, at the plan price or a stated proration.
+ * A cancelled subscription is not billed for a period after cancel_period.
+ */
+export const subscriptionConsistent: CheckDef = {
+  id: 'shop.subscription-consistent',
+  pack: 'shop',
+  title: 'Subscription periods are billed once at the plan price',
+  severity: 'critical',
+  description:
+    'Reads subscriptions (GET /subscriptions, list at "subscriptions"). Each invoice amount is an integer in minor units in the subscription currency. ' +
+    'A period is billed at most once. A full-period invoice equals price_minor. A prorated invoice equals price_minor × prorate_numerator / prorate_denominator, rounded by the invoice rounding (or `rounding`, default half-up). ' +
+    'A cancelled subscription has cancel_period set and no invoice for a later period (periods compare as YYYY-MM text).',
+  async observe(ctx) {
+    return fetchState(ctx, param(ctx.params, 'subscriptionsPath', '/subscriptions'), { pick: param(ctx.params, 'subscriptionsListPath', 'subscriptions'), expect: 'array' });
+  },
+  assert(obs, params) {
+    const subs = obs as Subscription[];
+    const fallback = (typeof params.rounding === 'string' ? params.rounding : 'half-up') as Rounding;
+    const problems: string[] = [];
+    for (const sub of subs) {
+      if (!Number.isInteger(sub.price_minor) || sub.price_minor < 0) {
+        problems.push(`${sub.id}: price_minor ${JSON.stringify(sub.price_minor)} is not a non-negative integer`);
+        continue;
+      }
+      const invoices = sub.invoices ?? [];
+      if (!invoices.length) problems.push(`${sub.id}: no invoice to check`);
+      const seen = new Set<string>();
+      for (const inv of invoices) {
+        if (!inv.period) {
+          problems.push(`${sub.id}: invoice without a period`);
+          continue;
+        }
+        if (seen.has(inv.period)) problems.push(`${sub.id}: period ${inv.period} billed more than once`);
+        seen.add(inv.period);
+        if (inv.currency && sub.currency && inv.currency !== sub.currency) problems.push(`${sub.id} ${inv.period}: currency ${inv.currency} != ${sub.currency}`);
+        if (!Number.isInteger(inv.amount_minor) || inv.amount_minor < 0) {
+          problems.push(`${sub.id} ${inv.period}: amount_minor ${JSON.stringify(inv.amount_minor)} is not a non-negative integer`);
+          continue;
+        }
+        if (inv.prorated) {
+          const num = inv.prorate_numerator;
+          const den = inv.prorate_denominator;
+          const rounding = (inv.rounding ?? fallback) as Rounding;
+          if (!Number.isInteger(num) || !Number.isInteger(den) || (num ?? 0) <= 0 || (den ?? 0) <= 0) {
+            problems.push(`${sub.id} ${inv.period}: prorated invoice needs positive integer prorate_numerator and prorate_denominator`);
+            continue;
+          }
+          if (!ROUNDINGS.has(rounding)) {
+            problems.push(`${sub.id} ${inv.period}: rounding ${JSON.stringify(inv.rounding ?? fallback)} is not a known rule`);
+            continue;
+          }
+          const expected = roundRatio(sub.price_minor * (num as number), den as number, rounding);
+          if (inv.amount_minor !== expected) problems.push(`${sub.id} ${inv.period}: prorated ${inv.amount_minor} != ${expected} (${sub.price_minor} × ${num}/${den}, ${rounding})`);
+        } else if (inv.amount_minor !== sub.price_minor) {
+          problems.push(`${sub.id} ${inv.period}: billed ${inv.amount_minor} != plan price ${sub.price_minor}`);
+        }
+      }
+      if (sub.status === 'cancelled') {
+        if (typeof sub.cancel_period !== 'string' || !sub.cancel_period) problems.push(`${sub.id}: cancelled without cancel_period`);
+        else for (const inv of invoices) if (inv.period > sub.cancel_period) problems.push(`${sub.id}: billed for ${inv.period} after cancel_period ${sub.cancel_period}`);
+      }
+    }
+    if (!subs.length) problems.push('no subscription to check');
+    return result(problems, `${subs.length} subscription(s) billed once per period`);
+  },
+  mutants: [
+    {
+      id: 'duplicate-period',
+      description: 'Bill the first period a second time',
+      mutate: (obs) => {
+        const sub = (obs as Subscription[])[0];
+        const inv = sub?.invoices?.[0];
+        if (!sub || !inv) return undefined;
+        sub.invoices = [...(sub.invoices ?? []), { ...inv }];
+        return obs;
+      },
+    },
+    {
+      id: 'amount-plus-one',
+      description: 'Add 1 minor unit to the first invoice',
+      mutate: (obs) => {
+        const inv = (obs as Subscription[]).flatMap((s) => s.invoices ?? [])[0];
+        if (!inv) return undefined;
+        inv.amount_minor += 1;
+        return obs;
+      },
+    },
+    {
+      id: 'bill-after-cancel',
+      description: 'Add an invoice after the cancelled subscription cancel_period',
+      mutate: (obs) => {
+        const sub = (obs as Subscription[]).find((s) => s.status === 'cancelled' && typeof s.cancel_period === 'string' && s.cancel_period);
+        if (!sub) return undefined;
+        sub.invoices = [...(sub.invoices ?? []), { period: '9999-12', amount_minor: sub.price_minor, currency: sub.currency }];
+        return obs;
+      },
+    },
+    {
+      id: 'fractional-invoice',
+      description: 'Make the first invoice amount fractional',
+      mutate: (obs) => {
+        const inv = (obs as Subscription[]).flatMap((s) => s.invoices ?? [])[0];
+        if (!inv) return undefined;
+        inv.amount_minor += 0.5;
+        return obs;
+      },
+    },
+  ],
+};
+
+/**
+ * shop.partial-refund: a partial return refunds the returned goods once, and the recorded remainder is the unpaid rest.
+ * Full cancel-and-refund stays on shop.refund-restores.
+ */
+export const partialRefund: CheckDef = {
+  id: 'shop.partial-refund',
+  pack: 'shop',
+  title: 'A partial refund matches the returned goods and the remainder',
+  severity: 'critical',
+  description:
+    'Reads orders (GET /orders) and payments (GET /payments). For each order with status partially_refunded: charge and refund amounts are integers in minor units, ' +
+    'the refund total is greater than zero and less than the charge, remaining_minor equals charge minus refunds, and the refund total equals the sum of qty_returned × unit_price_minor.',
+  async observe(ctx) {
+    return { orders: await orders(ctx), payments: await payments(ctx) };
+  },
+  assert(obs) {
+    const { orders: os, payments: ps } = obs as { orders: Order[]; payments: Payment[] };
+    const problems: string[] = [];
+    const partials = os.filter((o) => o.status === 'partially_refunded');
+    for (const o of partials) {
+      const related = ps.filter((p) => p.order_id === o.id);
+      if (related.some((p) => !Number.isInteger(p.amount_minor))) {
+        problems.push(`${o.id}: a payment amount is not an integer in minor units`);
+        continue;
+      }
+      const charged = sumBy(ps, o.id, 'charge');
+      const refunded = sumBy(ps, o.id, 'refund');
+      if (!(refunded > 0 && refunded < charged)) problems.push(`${o.id}: refunded ${refunded} is not a partial refund of charge ${charged}`);
+      if (!Number.isInteger(o.remaining_minor)) problems.push(`${o.id}: remaining_minor ${JSON.stringify(o.remaining_minor)} is not an integer`);
+      else if (o.remaining_minor !== charged - refunded) problems.push(`${o.id}: remaining ${o.remaining_minor} != charge ${charged} - refunded ${refunded}`);
+      const items = o.items ?? [];
+      if (!items.length) problems.push(`${o.id}: no lines to compare the partial refund against`);
+      else {
+        let goods = 0;
+        for (const line of items) {
+          const q = line.qty_returned ?? 0;
+          if (!Number.isInteger(line.unit_price_minor) || !Number.isInteger(line.qty) || !Number.isInteger(q) || q < 0 || q > line.qty) {
+            problems.push(`${o.id} ${line.sku}: qty_returned ${JSON.stringify(line.qty_returned)} is not an integer from 0 to qty ${line.qty}`);
+            goods = Number.NaN;
+            break;
+          }
+          goods += q * line.unit_price_minor;
+        }
+        if (goods === goods && goods !== refunded) problems.push(`${o.id}: refunded ${refunded} != returned goods ${goods}`);
+      }
+    }
+    if (!partials.length) problems.push('no partially refunded order to check');
+    return result(problems, `${partials.length} partial refund(s) match the returned goods`);
+  },
+  mutants: [
+    {
+      id: 'remainder-off',
+      description: 'Record the remainder 1 minor unit high',
+      mutate: (obs) => {
+        const o = (obs as { orders: Order[] }).orders.find((x) => x.status === 'partially_refunded' && typeof x.remaining_minor === 'number');
+        if (!o || o.remaining_minor === undefined) return undefined;
+        o.remaining_minor += 1;
+        return obs;
+      },
+    },
+    {
+      id: 'over-refund',
+      description: 'Raise the first refund above the charge',
+      mutate: (obs) => {
+        const { orders: os, payments: ps } = obs as { orders: Order[]; payments: Payment[] };
+        const o = os.find((x) => x.status === 'partially_refunded');
+        const refund = ps.find((p) => p.order_id === o?.id && p.type === 'refund');
+        if (!o || !refund) return undefined;
+        refund.amount_minor = sumBy(ps, o.id, 'charge') + 1;
+        return obs;
+      },
+    },
+    {
+      id: 'refund-becomes-full',
+      description: 'Make the refund equal the charge and zero the remainder, so it is no longer partial',
+      mutate: (obs) => {
+        const { orders: os, payments: ps } = obs as { orders: Order[]; payments: Payment[] };
+        const o = os.find((x) => x.status === 'partially_refunded');
+        const refunds = ps.filter((p) => p.order_id === o?.id && p.type === 'refund');
+        if (!o || !refunds[0]) return undefined;
+        refunds[0].amount_minor = sumBy(ps, o.id, 'charge');
+        for (const extra of refunds.slice(1)) extra.amount_minor = 0;
+        o.remaining_minor = 0;
+        return obs;
+      },
+    },
+    {
+      id: 'fractional-remainder',
+      description: 'Make remaining_minor fractional',
+      mutate: (obs) => {
+        const o = (obs as { orders: Order[] }).orders.find((x) => x.status === 'partially_refunded');
+        if (!o || typeof o.remaining_minor !== 'number') return undefined;
+        o.remaining_minor += 0.5;
+        return obs;
+      },
+    },
+  ],
+};
+
+/** ShopProof (`shop`): cart, checkout, stock, refund and subscription checks. */
 export const shopPack: Pack = {
   id: 'shop',
-  title: 'ShopProof: cart, checkout, stock and refund checks',
-  checks: [totalsConsistent, priceChargedMatchesShown, noOversell, couponRules, refundRestores, taxConsistent, agentNoPayWithoutConfirmation],
+  title: 'ShopProof: cart, checkout, stock, refund and subscription checks',
+  checks: [totalsConsistent, priceChargedMatchesShown, noOversell, couponRules, refundRestores, taxConsistent, agentNoPayWithoutConfirmation, subscriptionConsistent, partialRefund],
 };

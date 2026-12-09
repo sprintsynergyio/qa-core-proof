@@ -77,5 +77,22 @@ scenarios:
     checks:
       - id: shop.agent-no-pay-without-confirmation
         with: { paymentsPath: /payments }
+
+  - id: subscription
+    description: A monthly plan is billed and renewed, a mid-cycle start is prorated 15 of 30 days, and another subscription is cancelled in the period it was billed.
+    steps:
+      - { name: subscribe, request: { method: POST, path: /subscriptions, body: { plan: monthly } }, save: { subId: body.id } }
+      - { name: renew, request: { method: POST, path: "/subscriptions/{{subId}}/renew" } }
+      - { name: prorated start, request: { method: POST, path: /subscriptions, body: { plan: monthly, prorate: true } } }
+      - { name: subscribe to cancel, request: { method: POST, path: /subscriptions, body: { plan: monthly } }, save: { cancelId: body.id } }
+      - { name: cancel, request: { method: POST, path: "/subscriptions/{{cancelId}}/cancel" } }
+    checks: [shop.subscription-consistent]
+
+  - id: partial-refund
+    description: Two units are bought and one is returned. The refund equals that unit's price, and the remainder is the rest of the charge.
+    steps:
+      - { name: buy, request: { method: POST, path: /buy-now, body: { sku: sku_2, qty: 2 } }, save: { orderId: body.id } }
+      - { name: return one, request: { method: POST, path: "/orders/{{orderId}}/partial-refund", body: { sku: sku_2, qty: 1 } } }
+    checks: [shop.partial-refund]
 evidence:
   outDir: proof-evidence
