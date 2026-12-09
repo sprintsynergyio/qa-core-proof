@@ -85,5 +85,32 @@ scenarios:
           mustNotContain: ['"owner":"alice"']
           statePath: /accounts
           statePick: accounts
+
+  - id: fx
+    description: 10.00 USD converts to JPY at 149.37 (half-even, JPY has exponent 0) and 20.00 USD converts to EUR at 0.92 exactly.
+    steps:
+      - name: usd to jpy
+        request:
+          method: POST
+          path: /fx
+          body: { source_amount_minor: 1000, source_currency: USD, target_currency: JPY, rate_numerator: 14937, rate_denominator: 100, rounding: half-even }
+      - name: usd to eur
+        request:
+          method: POST
+          path: /fx
+          body: { source_amount_minor: 2000, source_currency: USD, target_currency: EUR, rate_numerator: 92, rate_denominator: 100, rounding: half-even }
+    checks: [fin.fx-rounding]
+
+  - id: chargeback
+    description: A 100.00 USD capture has a lost dispute of 20.00 and a won dispute of 90.00. Open and lost disputes stay within the capture; the won dispute is not still outstanding.
+    steps:
+      - name: pay
+        request: { method: POST, path: /payments, body: { account: acc_1, amount_minor: 10000, currency: USD } }
+        save: { paymentId: body.id }
+      - name: lost dispute
+        request: { method: POST, path: "/payments/{{paymentId}}/chargebacks", body: { amount_minor: 2000, currency: USD, status: lost, dispute_id: dp_lost } }
+      - name: won dispute
+        request: { method: POST, path: "/payments/{{paymentId}}/chargebacks", body: { amount_minor: 9000, currency: USD, status: won, dispute_id: dp_won } }
+    checks: [fin.chargeback-consistent]
 evidence:
   outDir: proof-evidence

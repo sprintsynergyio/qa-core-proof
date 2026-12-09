@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { injectFaults } from '../src/faults.js';
-import { balanceMatchesLedger, ledgerBalanced, noCardDataExposed, noDoubleCharge, refundWithinCapture } from '../src/packs/fin.js';
+import { parseConfig } from '../src/config.js';
+import { balanceMatchesLedger, chargebackConsistent, finPack, fxRounding, fxTargetMinor, ledgerBalanced, noCardDataExposed, noDoubleCharge, refundWithinCapture } from '../src/packs/fin.js';
+import { runProof } from '../src/runner.js';
 import type { CheckDef, HttpResponse, RequestSpec, Target } from '../src/types.js';
 
 const allKilled = (c: CheckDef, obs: unknown, params: Record<string, unknown> = {}) => {
@@ -69,5 +71,101 @@ describe('fin.no-card-data-exposed', () => {
     expect(noCardDataExposed.assert(sources, {}).ok).toBe(true);
     expect(noCardDataExposed.assert([{ source: 'err', text: '{"card_number":"4111 1111 1111 1111"}' }], {}).message).toContain('ending 1111');
     allKilled(noCardDataExposed, sources);
+  });
+});
+
+const usdJpy = {
+  id: 'fx1',
+  source_amount_minor: 1000,
+  source_currency: 'USD',
+  target_amount_minor: 1494,
+  target_currency: 'JPY',
+  rate_numerator: 14937,
+  rate_denominator: 100,
+  rounding: 'half-even',
+};
+const usdEur = {
+  id: 'fx2',
+  source_amount_minor: 2000,
+  source_currency: 'USD',
+  target_amount_minor: 1840,
+  target_currency: 'EUR',
+  rate_numerator: 92,
+  rate_denominator: 100,
+  rounding: 'half-even',
+};
+const payment = {
+  id: 'p1',
+  amount_minor: 10000,
+  currency: 'USD',
+  refunds: [] as { amount_minor: number; currency?: string }[],
+  chargebacks: [
+    { id: 'dp_lost', amount_minor: 2000, currency: 'USD', status: 'lost' },
+    { id: 'dp_won', amount_minor: 9000, currency: 'USD', status: 'won' },
+  ],
+};
+
+describe('fin.fx-rounding', () => {
+  it('passes JPY (exponent 0) and an exact EUR rate, fails truncation, kills faults', () => {
+    expect(fxTargetMinor(1000n, 2, 0, 14937n, 100n, 'half-even')).toBe(1494n);
+    expect(fxTargetMinor(1000n, 2, 0, 14937n, 100n, 'truncate')).toBe(1493n);
+    expect(fxTargetMinor(100n, 2, 3, 3765n, 10000n, 'half-even')).toBe(376n);
+    expect(fxTargetMinor(100n, 2, 3, 3765n, 10000n, 'half-up')).toBe(377n);
+    const rows = [usdJpy, usdEur];
+    expect(fxRounding.assert(rows, {}).ok).toBe(true);
+    expect(fxRounding.assert([{ ...usdJpy, target_amount_minor: 1493 }], {}).message).toContain('target 1493 JPY != 1494');
+    allKilled(fxRounding, rows);
+  });
+});
+
+describe('fin.chargeback-consistent', () => {
+  it('passes a lost dispute and a won dispute, fails a duplicate and an over-capture, kills faults', () => {
+    expect(chargebackConsistent.assert([payment], {}).ok).toBe(true);
+    const dup = [{ ...payment, chargebacks: [...payment.chargebacks, payment.chargebacks[0]] }];
+    expect(chargebackConsistent.assert(dup, {}).message).toContain('duplicate chargeback id');
+    const over = [{ ...payment, chargebacks: [{ ...payment.chargebacks[0]!, amount_minor: 10001 }, payment.chargebacks[1]!] }];
+    expect(chargebackConsistent.assert(over, {}).message).toContain('open and lost chargebacks 10001 > captured 10000');
+    allKilled(chargebackConsistent, [payment]);
+  });
+});
+
+type FinBug = 'none' | 'fx-truncate' | 'double-chargeback';
+class FinEndState implements Target {
+  constructor(private readonly bug: FinBug) {}
+  async request(req: RequestSpec): Promise<HttpResponse> {
+    if (req.method === 'POST') return { status: 204, body: null };
+    if (req.path === '/fx') {
+      return { status: 200, body: { conversions: [this.bug === 'fx-truncate' ? { ...usdJpy, target_amount_minor: 1493 } : usdJpy, usdEur] } };
+    }
+    if (req.path === '/payments') {
+      const cbs = this.bug === 'double-chargeback' ? [payment.chargebacks[0], payment.chargebacks[0], payment.chargebacks[1]] : payment.chargebacks;
+      return { status: 200, body: { payments: [{ ...payment, chargebacks: cbs }] } };
+    }
+    return { status: 404, body: null };
+  }
+}
+const FIN_YAML = `
+version: 1
+project: fin-bugs
+target: { baseUrl: http://localhost:9, reset: { method: POST, path: /reset } }
+packs: [fin]
+runs: 1
+scenarios:
+  - id: fx
+    steps: []
+    checks: [fin.fx-rounding]
+  - id: dispute
+    steps: []
+    checks: [fin.chargeback-consistent]
+`;
+
+describe('FinProof planted bugs', () => {
+  const verdicts = async (bug: FinBug) =>
+    Object.fromEntries((await runProof({ config: parseConfig(FIN_YAML), target: new FinEndState(bug), packs: [finPack] })).scenarios.flatMap((s) => s.checks.map((c) => [c.checkId, c.verdict])));
+
+  it('PASS when FX and chargebacks are consistent, and each planted bug fails only its check', async () => {
+    expect(await verdicts('none')).toEqual({ 'fin.fx-rounding': 'PASS', 'fin.chargeback-consistent': 'PASS' });
+    expect(await verdicts('fx-truncate')).toEqual({ 'fin.fx-rounding': 'FAIL', 'fin.chargeback-consistent': 'PASS' });
+    expect(await verdicts('double-chargeback')).toEqual({ 'fin.fx-rounding': 'PASS', 'fin.chargeback-consistent': 'FAIL' });
   });
 });

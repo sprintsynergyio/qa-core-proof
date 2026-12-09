@@ -144,6 +144,8 @@ Each check reads state through a configurable endpoint (`with:` params) and ship
 | `fin.refund-within-capture` | Total refunds per payment never exceed the captured amount; currency matches | refund = capture + 1 |
 | `fin.no-card-data-exposed` | No Luhn-valid card number appears in API responses, error bodies or exposed log endpoints (a card-data hygiene signal, not a PCI DSS assessment) | insert a test PAN into a response |
 | `fin.no-cross-account-access` | Requests in `probes` sent as identity `as` (who does not own the account) all get a status in `deniedStatus` (default 401/403/404); no probe response contains a `mustNotContain` string; with `statePath` (read as `ownerAs` or the default caller), the state is identical before and after the probes | a probe succeeds; owner data in a response; state changed |
+| `fin.fx-rounding` | Each conversion's `target_amount_minor` equals `source_amount_minor` converted at `rate_numerator/rate_denominator` (target major per source major) with ISO 4217 exponents (JPY 0, BHD/KWD/OMR 3, else 2; `exponents` overrides) and the row `rounding` or `rounding` (default half-even). Amounts are non-negative integers. Reads `GET /fx` | target + 1; drop a remainder (truncate); treat a 0-decimal currency as USD; fractional target |
+| `fin.chargeback-consistent` | Each chargeback has a unique id, a positive integer amount in the payment currency, and status open, lost or won. The sum of open and lost chargebacks is at most captured minus refunds. A won chargeback is not still outstanding. Reads `GET /payments` | duplicate id; amount above capture; wrong currency; a won dispute counted as lost |
 
 ### ShopProof (`shop`)
 | Id | What must hold | Example mutant |
