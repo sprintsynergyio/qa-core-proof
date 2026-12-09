@@ -1,11 +1,12 @@
-import { fetchState, param } from '../state.js';
+import { fetchState, param, requestAs } from '../state.js';
 import type { CheckDef, Pack, StepRecord } from '../types.js';
 import { InsufficientEvidence } from '../types.js';
 import { crossAccessCheck } from './access.js';
 
 /**
- * CareProof (`care`), EXPERIMENTAL. For synthetic patient data only. These checks are engineering
- * signals about access and logging; they are not a HIPAA (or any other) compliance assessment.
+ * CareProof (`care`). For synthetic patient data only, including FHIR-shaped Patient, Observation
+ * and AuditEvent resources. These checks are engineering signals about access and logging.
+ * They are not a HIPAA (or any other) compliance assessment, and they do not validate clinical FHIR conformance.
  */
 
 const result = (problems: string[], okMessage: string) =>
@@ -33,7 +34,7 @@ export const noPatientDataInLogs: CheckDef = {
   severity: 'critical',
   description:
     'Reads each endpoint in `paths` (log, debug or analytics endpoints) and fails if it contains any string in `markers` (your synthetic patient names, MRNs, dates of birth) ' +
-    'or matches a regex in `patterns` (default: SSN-shaped 000-00-0000). Experimental; synthetic data only; not a HIPAA assessment.',
+    'or matches a regex in `patterns` (default: SSN-shaped 000-00-0000). Synthetic data only; not a HIPAA assessment.',
   async observe(ctx) {
     const paths = Array.isArray(ctx.params.paths) ? (ctx.params.paths as string[]) : [];
     if (!paths.length) throw new InsufficientEvidence('Param "paths" (log endpoints to scan) is required');
@@ -88,7 +89,8 @@ export const accessAudited: CheckDef = {
   severity: 'high',
   description:
     'Collects every successful (2xx) step whose path matches `recordPathPattern` (default ^/patients/) and reads the audit log (GET /audit, list at "events"; each event has path and optionally actor). ' +
-    'Each access must match its own audit event with the same path (and actor, when the step ran `as` an identity and `matchActor` is true). Experimental; not a HIPAA assessment.',
+    'Each access must match its own audit event with the same path (and actor, when the step ran `as` an identity and `matchActor` is true). ' +
+    'A FHIR AuditEvent Bundle can be mapped onto path and actor with state: (entity detail valueString, agent identifier). Synthetic data only; not a HIPAA assessment.',
   async observe(ctx) {
     const re = new RegExp(param(ctx.params, 'recordPathPattern', '^/patients/'));
     const accesses = ctx.steps.filter((s: StepRecord) => s.status >= 200 && s.status < 300 && re.test(s.path)).map((s) => ({ method: s.method, path: s.path, ...(s.as ? { as: s.as } : {}) }));
@@ -133,9 +135,75 @@ export const accessAudited: CheckDef = {
   ],
 };
 
-/** CareProof (`care`): EXPERIMENTAL health-data access and logging checks, synthetic data only. */
+interface FhirBundle {
+  resourceType?: string;
+  entry?: { resource?: { resourceType?: string; id?: string } }[];
+}
+
+/** care.fhir-bundle-scoped: a FHIR search Bundle contains only the Patient resources this caller may see. */
+export const fhirBundleScoped: CheckDef = {
+  id: 'care.fhir-bundle-scoped',
+  pack: 'care',
+  title: 'A FHIR Patient search returns only that caller\'s records',
+  severity: 'critical',
+  description:
+    'Reads a FHIR searchset Bundle (default GET /fhir/Patient) as identity `as`. Every entry must be a Patient whose id is in `allowedIds`. ' +
+    'The bundle must not contain a string from `mustNotContain` (another synthetic patient\'s name or identifier). Synthetic data only; not a FHIR conformance or HIPAA assessment.',
+  async observe(ctx) {
+    const as = ctx.params.as;
+    if (typeof as !== 'string' || !as) throw new InsufficientEvidence('Param "as" (the caller whose search is being checked) is required');
+    if (!Array.isArray(ctx.params.allowedIds) || !ctx.params.allowedIds.length) throw new InsufficientEvidence('Param "allowedIds" needs at least one Patient id');
+    const path = param(ctx.params, 'bundlePath', '/fhir/Patient');
+    const res = await requestAs(ctx, as, { method: 'GET', path });
+    if (res.status < 200 || res.status >= 300) throw new InsufficientEvidence(`GET ${path} as ${as} returned HTTP ${res.status}`);
+    return res.body;
+  },
+  assert(obs, params) {
+    const bundle = obs as FhirBundle;
+    const allowed = new Set((Array.isArray(params.allowedIds) ? params.allowedIds : []).map(String));
+    const markers = (Array.isArray(params.mustNotContain) ? (params.mustNotContain as unknown[]).map(String) : []).filter(Boolean);
+    const problems: string[] = [];
+    if (bundle?.resourceType !== 'Bundle' || !Array.isArray(bundle.entry)) problems.push('response is not a FHIR Bundle with an entry list');
+    else {
+      if (!bundle.entry.length) problems.push('bundle has no entries');
+      for (const entry of bundle.entry) {
+        const resource = entry?.resource;
+        if (resource?.resourceType !== 'Patient') problems.push(`entry resourceType ${JSON.stringify(resource?.resourceType)} is not Patient`);
+        else if (!resource.id || !allowed.has(String(resource.id))) problems.push(`Patient/${resource.id ?? '?'} is outside allowedIds`);
+      }
+      const text = JSON.stringify(bundle);
+      for (const m of markers) if (text.includes(m)) problems.push(`bundle contains "${m}"`);
+    }
+    return result(problems, `${bundle?.entry?.length ?? 0} Patient entry(ies) inside the caller's records`);
+  },
+  mutants: [
+    {
+      id: 'foreign-patient',
+      description: 'Insert a Patient whose id is not in allowedIds',
+      mutate: (obs) => {
+        const bundle = obs as FhirBundle;
+        if (!Array.isArray(bundle.entry)) return undefined;
+        bundle.entry.push({ resource: { resourceType: 'Patient', id: 'injected-other' } });
+        return bundle;
+      },
+    },
+    {
+      id: 'foreign-marker',
+      description: 'Write the first mustNotContain value into the bundle',
+      mutate: (obs, params) => {
+        const bundle = obs as FhirBundle & { note?: string };
+        const m = (Array.isArray(params.mustNotContain) ? (params.mustNotContain as unknown[]).map(String) : []).find(Boolean);
+        if (!m || !Array.isArray(bundle.entry)) return undefined;
+        bundle.note = m;
+        return bundle;
+      },
+    },
+  ],
+};
+
+/** CareProof (`care`): patient-data access and logging checks, synthetic data only, including FHIR-shaped resources. */
 export const carePack: Pack = {
   id: 'care',
-  title: 'CareProof (experimental): patient-data access and logging checks, synthetic data only',
-  checks: [noCrossPatientAccess, noPatientDataInLogs, accessAudited],
+  title: 'CareProof: patient-data access and logging checks, synthetic data only',
+  checks: [noCrossPatientAccess, noPatientDataInLogs, accessAudited, fhirBundleScoped],
 };

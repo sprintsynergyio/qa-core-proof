@@ -1,0 +1,45 @@
+{
+  "note": "Synthetic data for tests. Ana Synthetic and Ben Synthetic are not real people. MRNs and birth dates are made up.",
+  "patientSearch": {
+    "resourceType": "Bundle",
+    "type": "searchset",
+    "entry": [
+      {
+        "resource": {
+          "resourceType": "Patient",
+          "id": "p_1",
+          "identifier": [{ "system": "http://synthetic.example/mrn", "value": "MRN-SYN-0001" }],
+          "name": [{ "use": "official", "text": "Ana Synthetic", "family": "Synthetic", "given": ["Ana"] }],
+          "birthDate": "1980-02-29",
+          "gender": "female"
+        }
+      }
+    ]
+  },
+  "audit": {
+    "resourceType": "Bundle",
+    "type": "searchset",
+    "entry": [
+      {
+        "resource": {
+          "resourceType": "AuditEvent",
+          "type": { "code": "rest" },
+          "action": "R",
+          "agent": [{ "who": { "identifier": { "value": "ana" } }, "requestor": true }],
+          "entity": [{ "what": { "reference": "Patient/p_1" }, "detail": [{ "type": "request-path", "valueString": "/patients/p_1" }] }],
+          "outcome": "0"
+        }
+      },
+      {
+        "resource": {
+          "resourceType": "AuditEvent",
+          "type": { "code": "rest" },
+          "action": "R",
+          "agent": [{ "who": { "identifier": { "value": "dr_lee" } }, "requestor": true }],
+          "entity": [{ "what": { "reference": "Patient/p_1" }, "detail": [{ "type": "request-path", "valueString": "/patients/p_1/observations" }] }],
+          "outcome": "0"
+        }
+      }
+    ]
+  }
+}
